@@ -1,0 +1,699 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  computeMealEntry,
+  computeReportTotals,
+  isSafeHttpUrl,
+  normalizeWhatsAppUrl,
+  type DailyReport,
+  type MealEntry,
+  type UserRole,
+} from './src/types.ts';
+import {
+  commitState,
+  constantTimeEqualString,
+  createSession,
+  createUserRecord,
+  deleteReportFromSupabase,
+  getAdminPasscodeOverride,
+  getScopedWorkspacePayload,
+  getSession,
+  getState,
+  hasAdminClaimed,
+  hashPassword,
+  hydrateFromSupabaseIfConfigured,
+  isSupabaseConfigured,
+  isValidRole,
+  revokeSession,
+  revokeUserSessions,
+  sanitizeUser,
+  subscribeChanges,
+  verifyPassword,
+} from './server/store.ts';
+
+dotenv.config();
+
+interface AuthRequest extends Request {
+  session?: {
+    userId: string;
+    role: UserRole;
+    fullName: string;
+    username: string;
+    unitName: string;
+    token: string;
+  };
+}
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '1mb' }));
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+function cleanText(val: unknown, maxLen = 160): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function cleanUsername(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().toLowerCase().slice(0, 48);
+}
+
+function isValidDateString(val: unknown): val is string {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val);
+}
+
+function toFiniteNumber(val: unknown, fallback = 0): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function parseMealEntry(raw: unknown): MealEntry {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return computeMealEntry({
+    cookedMeals: toFiniteNumber(obj.cookedMeals, 0),
+    servedMeals: toFiniteNumber(obj.servedMeals, 0),
+    studentCount: toFiniteNumber(obj.studentCount, 0),
+    amount: toFiniteNumber(obj.amount, 0),
+  });
+}
+
+function sanitizeSocialUrl(val: unknown, isWhatsApp = false): string {
+  const raw = cleanText(val, 300);
+  if (!raw) return '';
+  if (isWhatsApp) return normalizeWhatsAppUrl(raw);
+  return isSafeHttpUrl(raw) ? raw : '';
+}
+
+function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'يرجى تسجيل الدخول للمتابعة.' });
+    return;
+  }
+  const token = header.slice('Bearer '.length).trim();
+  const sess = getSession(token);
+  if (!sess) {
+    res.status(401).json({ error: 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.' });
+    return;
+  }
+  req.session = { ...sess, token };
+  next();
+}
+
+function requireAdmin(req: AuthRequest, res: Response, next: NextFunction): void {
+  if (!req.session || req.session.role !== 'admin') {
+    res.status(403).json({ error: 'هذه الصفحة متاحة لمدير التطبيق فقط.' });
+    return;
+  }
+  next();
+}
+
+// ---------- Auth Endpoints ----------
+
+app.get('/api/auth/status', (_req, res) => {
+  const state = getState();
+  const hasOverride = getAdminPasscodeOverride().length > 0;
+  res.json({
+    needsSetup: !hasAdminClaimed() && !hasOverride,
+    appTitle: state.settings.appTitle,
+    cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
+  });
+});
+
+app.post('/api/auth/setup', (req, res) => {
+  if (hasAdminClaimed()) {
+    res.status(409).json({ error: 'تم إعداد حساب المدير مسبقاً. يرجى تسجيل الدخول.' });
+    return;
+  }
+  const fullName = cleanText(req.body?.fullName, 80);
+  const username = cleanUsername(req.body?.username);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const appTitle = cleanText(req.body?.appTitle, 120);
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'يرجى إدخال الاسم الكامل للمدير.' });
+    return;
+  }
+  if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
+    res.status(400).json({ error: 'اسم المستخدم يجب أن يكون 3 أحرف إنجليزية أو أرقام على الأقل بدون مسافات.' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'كلمة المرور يجب أن لا تقل عن 6 أحرف.' });
+    return;
+  }
+
+  const state = getState();
+  if (appTitle) state.settings.appTitle = appTitle;
+
+  const admin = createUserRecord({
+    fullName,
+    username,
+    password,
+    role: 'admin',
+    unitName: 'الإدارة العامة',
+  });
+  admin.lastLoginAt = new Date().toISOString();
+  commitState();
+  const token = createSession(admin);
+
+  res.status(201).json({
+    token,
+    user: sanitizeUser(admin),
+    workspace: getScopedWorkspacePayload(admin.id, admin.role),
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const username = cleanUsername(req.body?.username);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!username || !password) {
+    res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور.' });
+    return;
+  }
+
+  const state = getState();
+  const passcodeOverride = getAdminPasscodeOverride();
+
+  if (passcodeOverride && constantTimeEqualString(password, passcodeOverride)) {
+    let admin = state.users.find((u) => u.username === username && u.role === 'admin');
+    if (!admin) admin = state.users.find((u) => u.role === 'admin' && u.active);
+    if (!admin) {
+      admin = createUserRecord({
+        fullName: 'مدير التطبيق',
+        username,
+        password: crypto.randomBytes(24).toString('hex'),
+        role: 'admin',
+        unitName: 'الإدارة العامة',
+      });
+    }
+    if (!admin.active) {
+      res.status(403).json({ error: 'هذا الحساب موقوف حالياً.' });
+      return;
+    }
+    admin.lastLoginAt = new Date().toISOString();
+    commitState();
+    const token = createSession(admin);
+    res.json({
+      token,
+      user: sanitizeUser(admin),
+      workspace: getScopedWorkspacePayload(admin.id, admin.role),
+    });
+    return;
+  }
+
+  const user = state.users.find((u) => u.username === username);
+  if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
+    res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
+    return;
+  }
+  if (!user.active) {
+    res.status(403).json({ error: 'هذا الحساب موقوف. راجع مدير التطبيق.' });
+    return;
+  }
+
+  user.lastLoginAt = new Date().toISOString();
+  commitState();
+  const token = createSession(user);
+
+  res.json({
+    token,
+    user: sanitizeUser(user),
+    workspace: getScopedWorkspacePayload(user.id, user.role),
+  });
+});
+
+app.post('/api/auth/logout', requireAuth, (req: AuthRequest, res) => {
+  if (req.session) revokeSession(req.session.token);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/change-password', requireAuth, (req: AuthRequest, res) => {
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: 'يرجى إدخال كلمة المرور الحالية وكلمة المرور الجديدة.' });
+    return;
+  }
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.' });
+    return;
+  }
+
+  const state = getState();
+  const user = state.users.find((u) => u.id === req.session!.userId);
+  if (!user) {
+    res.status(404).json({ error: 'الحساب غير موجود.' });
+    return;
+  }
+  if (!verifyPassword(currentPassword, user.passwordHash, user.passwordSalt)) {
+    res.status(401).json({ error: 'كلمة المرور الحالية غير صحيحة.' });
+    return;
+  }
+
+  const { hash, salt } = hashPassword(newPassword);
+  user.passwordHash = hash;
+  user.passwordSalt = salt;
+
+  // Revoke all previous sessions and issue a fresh rotated token for the current device
+  revokeUserSessions(user.id);
+  const newToken = createSession(user);
+  commitState();
+
+  res.json({ ok: true, token: newToken });
+});
+
+// ---------- Workspace & Real-time SSE ----------
+
+app.get('/api/workspace', requireAuth, (req: AuthRequest, res) => {
+  res.json(getScopedWorkspacePayload(req.session!.userId, req.session!.role));
+});
+
+app.get('/api/events', requireAuth, (req: AuthRequest, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const userId = req.session!.userId;
+  const isAdmin = req.session!.role === 'admin';
+
+  const sendEvent = (eventName: string, data: unknown) => {
+    res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  sendEvent('connected', { version: getState().version });
+
+  const unsubscribe = subscribeChanges((payload) => {
+    // Only notify the owning user or the admin
+    if (isAdmin || !payload.targetOwnerId || payload.targetOwnerId === userId) {
+      sendEvent('sync', { version: payload.version, updatedAt: payload.updatedAt });
+    }
+  });
+
+  const keepAlive = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    unsubscribe();
+  });
+});
+
+// ---------- Meal Reports CRUD (Strictly Isolated Per User, Admin Sees/Edits All) ----------
+
+function upsertReportRecord(
+  reqUser: { userId: string; role: UserRole; fullName: string; username: string; unitName: string },
+  body: Record<string, unknown>,
+  existingId?: string,
+): { error?: string; report?: DailyReport } {
+  const state = getState();
+  const date = isValidDateString(body.date) ? body.date : new Date().toISOString().slice(0, 10);
+  const breakfast = parseMealEntry(body.breakfast);
+  const lunch = parseMealEntry(body.lunch);
+  const dinner = parseMealEntry(body.dinner);
+  const notes = cleanText(body.notes, 400);
+  const totals = computeReportTotals(breakfast, lunch, dinner);
+
+  if (existingId) {
+    const existing = state.reports.find((r) => r.id === existingId);
+    if (!existing) return { error: 'التقرير غير موجود.' };
+    if (reqUser.role !== 'admin' && existing.ownerId !== reqUser.userId) {
+      return { error: 'لا يمكنك تعديل تقرير مستخدم آخر.' };
+    }
+    existing.date = date;
+    existing.breakfast = breakfast;
+    existing.lunch = lunch;
+    existing.dinner = dinner;
+    existing.totalCooked = totals.totalCooked;
+    existing.totalServed = totals.totalServed;
+    existing.totalStudents = totals.totalStudents;
+    existing.totalAmount = totals.totalAmount;
+    existing.avgCostPerStudent = totals.avgCostPerStudent;
+    existing.notes = notes;
+    existing.updatedAt = new Date().toISOString();
+    return { report: existing };
+  }
+
+  // Allow admin to optionally create a report for a specific user
+  let owner = {
+    id: reqUser.userId,
+    fullName: reqUser.fullName,
+    username: reqUser.username,
+    role: reqUser.role,
+    unitName: reqUser.unitName,
+  };
+  if (reqUser.role === 'admin' && typeof body.ownerId === 'string' && body.ownerId.trim()) {
+    const found = state.users.find((u) => u.id === body.ownerId);
+    if (found) {
+      owner = {
+        id: found.id,
+        fullName: found.fullName,
+        username: found.username,
+        role: found.role,
+        unitName: found.unitName,
+      };
+    }
+  }
+
+  const clientId = typeof body.clientId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(body.clientId)
+    ? body.clientId
+    : `rep-${crypto.randomUUID().slice(0, 12)}`;
+
+  // If offline sync re-sends the same clientId for the same owner, update idempotently
+  const dup = state.reports.find((r) => r.id === clientId);
+  if (dup) {
+    if (reqUser.role !== 'admin' && dup.ownerId !== reqUser.userId) {
+      return { error: 'لا يمكنك تعديل هذا التقرير.' };
+    }
+    dup.date = date;
+    dup.breakfast = breakfast;
+    dup.lunch = lunch;
+    dup.dinner = dinner;
+    dup.totalCooked = totals.totalCooked;
+    dup.totalServed = totals.totalServed;
+    dup.totalStudents = totals.totalStudents;
+    dup.totalAmount = totals.totalAmount;
+    dup.avgCostPerStudent = totals.avgCostPerStudent;
+    dup.notes = notes;
+    dup.updatedAt = new Date().toISOString();
+    return { report: dup };
+  }
+
+  const nowIso = new Date().toISOString();
+  const report: DailyReport = {
+    id: clientId,
+    ownerId: owner.id,
+    ownerName: owner.fullName,
+    ownerUsername: owner.username,
+    ownerRole: owner.role,
+    unitName: owner.unitName,
+    date,
+    breakfast,
+    lunch,
+    dinner,
+    ...totals,
+    notes,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  state.reports.unshift(report);
+  return { report };
+}
+
+app.post('/api/reports', requireAuth, (req: AuthRequest, res) => {
+  const result = upsertReportRecord(req.session!, (req.body ?? {}) as Record<string, unknown>);
+  if (result.error || !result.report) {
+    res.status(400).json({ error: result.error ?? 'تعذّر حفظ التقرير.' });
+    return;
+  }
+  commitState({ reportToUpsert: result.report, targetOwnerId: result.report.ownerId });
+  res.status(201).json({
+    report: result.report,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+app.put('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
+  const result = upsertReportRecord(
+    req.session!,
+    (req.body ?? {}) as Record<string, unknown>,
+    req.params.id,
+  );
+  if (result.error || !result.report) {
+    const code = result.error?.includes('آخر') ? 403 : result.error?.includes('غير موجود') ? 404 : 400;
+    res.status(code).json({ error: result.error ?? 'تعذّر تعديل التقرير.' });
+    return;
+  }
+  commitState({ reportToUpsert: result.report, targetOwnerId: result.report.ownerId });
+  res.json({
+    report: result.report,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+app.delete('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
+  const state = getState();
+  const idx = state.reports.findIndex((r) => r.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'التقرير غير موجود.' });
+    return;
+  }
+  const target = state.reports[idx];
+  if (req.session!.role !== 'admin' && target.ownerId !== req.session!.userId) {
+    res.status(403).json({ error: 'لا يمكنك حذف تقرير مستخدم آخر.' });
+    return;
+  }
+  state.reports.splice(idx, 1);
+  commitState({ targetOwnerId: target.ownerId });
+  void deleteReportFromSupabase(target.id);
+  res.json({
+    ok: true,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+// Batch sync endpoint for flushing offline-queued reports upon reconnection
+app.post('/api/reports/sync', requireAuth, (req: AuthRequest, res) => {
+  const ops = Array.isArray(req.body?.operations) ? req.body.operations : [];
+  let syncedCount = 0;
+
+  for (const op of ops.slice(0, 100)) {
+    if (!op || typeof op !== 'object') continue;
+    const action = op.action;
+    if (action === 'upsert' && op.payload && typeof op.payload === 'object') {
+      const result = upsertReportRecord(
+        req.session!,
+        op.payload as Record<string, unknown>,
+        typeof op.reportId === 'string' ? op.reportId : undefined,
+      );
+      if (result.report) syncedCount += 1;
+    } else if (action === 'delete' && typeof op.reportId === 'string') {
+      const state = getState();
+      const idx = state.reports.findIndex((r) => r.id === op.reportId);
+      if (idx !== -1) {
+        const target = state.reports[idx];
+        if (req.session!.role === 'admin' || target.ownerId === req.session!.userId) {
+          state.reports.splice(idx, 1);
+          void deleteReportFromSupabase(target.id);
+          syncedCount += 1;
+        }
+      }
+    }
+  }
+
+  if (syncedCount > 0) {
+    commitState({ targetOwnerId: req.session!.userId });
+  }
+  res.json({
+    syncedCount,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+// ---------- Admin-Only User Management ----------
+
+app.post('/api/admin/users', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+  const fullName = cleanText(req.body?.fullName, 80);
+  const username = cleanUsername(req.body?.username);
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const role = req.body?.role;
+  const unitName = cleanText(req.body?.unitName, 100) || 'الوحدة الرئيسية';
+
+  if (fullName.length < 2) {
+    res.status(400).json({ error: 'يرجى إدخال الاسم الكامل.' });
+    return;
+  }
+  if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
+    res.status(400).json({ error: 'اسم المستخدم يجب أن يحتوي على 3 أحرف إنجليزية أو أرقام على الأقل بدون مسافات.' });
+    return;
+  }
+  if (password.length < 6) {
+    res.status(400).json({ error: 'كلمة المرور يجب أن لا تقل عن 6 أحرف.' });
+    return;
+  }
+  if (!isValidRole(role)) {
+    res.status(400).json({ error: 'الدور الوظيفي غير صالح.' });
+    return;
+  }
+
+  const state = getState();
+  if (state.users.some((u) => u.username === username)) {
+    res.status(409).json({ error: 'اسم المستخدم هذا محجوز لمستخدم آخر.' });
+    return;
+  }
+
+  const user = createUserRecord({ fullName, username, password, role, unitName });
+  commitState();
+  res.status(201).json({
+    user: sanitizeUser(user),
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+  const state = getState();
+  const user = state.users.find((u) => u.id === req.params.id);
+  if (!user) {
+    res.status(404).json({ error: 'المستخدم غير موجود.' });
+    return;
+  }
+
+  if (typeof req.body?.fullName === 'string' && req.body.fullName.trim().length >= 2) {
+    user.fullName = cleanText(req.body.fullName, 80);
+  }
+  if (typeof req.body?.unitName === 'string' && req.body.unitName.trim()) {
+    user.unitName = cleanText(req.body.unitName, 100);
+  }
+  if (typeof req.body?.username === 'string' && req.body.username.trim()) {
+    const nextUsername = cleanUsername(req.body.username);
+    if (!/^[a-z0-9._-]{3,40}$/.test(nextUsername)) {
+      res.status(400).json({ error: 'صيغة اسم المستخدم غير صالحة.' });
+      return;
+    }
+    if (state.users.some((u) => u.id !== user.id && u.username === nextUsername)) {
+      res.status(409).json({ error: 'اسم المستخدم مستخدم من قبل شخص آخر.' });
+      return;
+    }
+    user.username = nextUsername;
+  }
+  if (req.body?.role !== undefined) {
+    if (!isValidRole(req.body.role)) {
+      res.status(400).json({ error: 'الدور الوظيفي غير صالح.' });
+      return;
+    }
+    if (user.id === req.session!.userId && req.body.role !== 'admin') {
+      res.status(400).json({ error: 'لا يمكنك إزالة صلاحية المدير عن حسابك النشط.' });
+      return;
+    }
+    user.role = req.body.role;
+  }
+  if (typeof req.body?.active === 'boolean') {
+    if (user.id === req.session!.userId && !req.body.active) {
+      res.status(400).json({ error: 'لا يمكنك إيقاف حسابك النشط.' });
+      return;
+    }
+    user.active = req.body.active;
+    if (!user.active) revokeUserSessions(user.id);
+  }
+  if (typeof req.body?.newPassword === 'string' && req.body.newPassword.length > 0) {
+    if (req.body.newPassword.length < 6) {
+      res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.' });
+      return;
+    }
+    const { hash, salt } = hashPassword(req.body.newPassword);
+    user.passwordHash = hash;
+    user.passwordSalt = salt;
+    revokeUserSessions(user.id);
+  }
+
+  // Keep owner metadata synchronized in their reports
+  for (const rep of state.reports) {
+    if (rep.ownerId === user.id) {
+      rep.ownerName = user.fullName;
+      rep.ownerUsername = user.username;
+      rep.unitName = user.unitName;
+      rep.ownerRole = user.role;
+    }
+  }
+
+  commitState();
+  res.json({
+    user: sanitizeUser(user),
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+  const state = getState();
+  if (req.params.id === req.session!.userId) {
+    res.status(400).json({ error: 'لا يمكنك حذف حسابك النشط.' });
+    return;
+  }
+  const idx = state.users.findIndex((u) => u.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'المستخدم غير موجود.' });
+    return;
+  }
+  const [removed] = state.users.splice(idx, 1);
+  revokeUserSessions(removed.id);
+  commitState();
+  res.json({
+    ok: true,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+// ---------- Admin Settings & Social Links ----------
+
+app.put('/api/admin/settings', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+  const state = getState();
+  const appTitle = cleanText(req.body?.appTitle, 120);
+  const currency = cleanText(req.body?.currency, 10);
+  const social = (req.body?.socialLinks && typeof req.body.socialLinks === 'object'
+    ? req.body.socialLinks
+    : {}) as Record<string, unknown>;
+
+  if (appTitle) state.settings.appTitle = appTitle;
+  if (currency) state.settings.currency = currency;
+  state.settings.socialLinks = {
+    facebook: sanitizeSocialUrl(social.facebook),
+    instagram: sanitizeSocialUrl(social.instagram),
+    youtube: sanitizeSocialUrl(social.youtube),
+    tiktok: sanitizeSocialUrl(social.tiktok),
+    telegram: sanitizeSocialUrl(social.telegram),
+    whatsapp: sanitizeSocialUrl(social.whatsapp, true),
+    contactNote: cleanText(social.contactNote, 300) || state.settings.socialLinks.contactNote,
+  };
+
+  commitState();
+  res.json({
+    settings: state.settings,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+  });
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'المسار غير موجود.' });
+});
+
+async function startServer() {
+  await hydrateFromSupabaseIfConfigured();
+  const port = Number(process.env.PORT ?? 3000);
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) res.sendFile(indexFile);
+      else res.status(404).send('Build output not found.');
+    });
+  }
+
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+void startServer();

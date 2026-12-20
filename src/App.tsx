@@ -1,0 +1,657 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Calculator,
+  KeyRound,
+  LogOut,
+  MessageCircle,
+  Moon,
+  RefreshCw,
+  Shield,
+  Sun,
+} from 'lucide-react';
+import {
+  ROLE_LABELS,
+  computeMealEntry,
+  computeReportTotals,
+  type DailyReport,
+  type UserPublic,
+  type WorkspacePayload,
+} from './types.ts';
+import { AuthScreen } from './components/AuthScreen.tsx';
+import { MealEntryView } from './components/MealEntryView.tsx';
+import { ReportsView } from './components/ReportsView.tsx';
+import { AdminView } from './components/AdminView.tsx';
+import { ContactView } from './components/ContactView.tsx';
+import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
+import { BrandLogo } from './components/BrandLogo.tsx';
+import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from './lib/usePWAInstall.tsx';
+
+type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
+
+interface OfflineQueueOp {
+  id: string;
+  action: 'upsert' | 'delete';
+  reportId?: string;
+  payload?: Record<string, unknown>;
+}
+
+const OFFLINE_CACHE_KEY = 'zaad_reports_cache_v2';
+const OFFLINE_QUEUE_KEY = 'zaad_offline_queue_v2';
+const THEME_KEY = 'zaad_theme';
+
+function loadQueue(): OfflineQueueOp[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveQueue(ops: OfflineQueueOp[]): void {
+  try {
+    if (ops.length === 0) localStorage.removeItem(OFFLINE_QUEUE_KEY);
+    else localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(ops));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export default function App() {
+  const isOnline = useOnlineStatus();
+  const [authStatus, setAuthStatus] = useState<{
+    loading: boolean;
+    needsSetup: boolean;
+    appTitle: string;
+  }>({ loading: true, needsSetup: false, appTitle: '' });
+
+  // Auth token kept strictly in JS/React memory (never persisted in localStorage)
+  const [token, setToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserPublic | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('meals');
+  const [reportToEdit, setReportToEdit] = useState<DailyReport | null>(null);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [pendingOps, setPendingOps] = useState<OfflineQueueOp[]>(() => loadQueue());
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: 'ok' | 'err' } | null>(null);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const toastTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
+
+  const notify = useCallback((message: string, tone: 'ok' | 'err' = 'ok') => {
+    setToast({ message, tone });
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const applyWorkspace = useCallback((next: unknown) => {
+    const payload = next as WorkspacePayload;
+    if (!payload || !Array.isArray(payload.reports)) return;
+    setWorkspace(payload);
+    try {
+      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/status')
+      .then((res) => res.json())
+      .then((data: { needsSetup?: boolean; appTitle?: string }) => {
+        if (!active) return;
+        setAuthStatus({
+          loading: false,
+          needsSetup: Boolean(data.needsSetup),
+          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthStatus({
+          loading: false,
+          needsSetup: false,
+          appTitle: 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const authFetch = useCallback(
+    async (url: string, init: RequestInit = {}): Promise<Response> => {
+      const headers = new Headers(init.headers);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      const res = await fetch(url, { ...init, headers });
+      if (res.status === 401) {
+        setToken(null);
+        setCurrentUser(null);
+        notify('انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.', 'err');
+      }
+      return res;
+    },
+    [token, notify],
+  );
+
+  // Flush offline queue automatically when online
+  const flushOfflineQueue = useCallback(async () => {
+    if (!token || !navigator.onLine) return;
+    const ops = loadQueue();
+    if (ops.length === 0) return;
+    setSyncing(true);
+    try {
+      const res = await fetch('/api/reports/sync', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ operations: ops }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { syncedCount?: number; workspace?: WorkspacePayload };
+        saveQueue([]);
+        setPendingOps([]);
+        if (data.workspace) applyWorkspace(data.workspace);
+        if ((data.syncedCount ?? 0) > 0) {
+          notify(`تمت مزامنة ${data.syncedCount} تقرير مع الخادم بنجاح.`, 'ok');
+        }
+      }
+    } catch {
+      // keep queued until next reconnect
+    } finally {
+      setSyncing(false);
+    }
+  }, [token, applyWorkspace, notify]);
+
+  useEffect(() => {
+    if (isOnline && token && pendingOps.length > 0) {
+      void flushOfflineQueue();
+    }
+  }, [isOnline, token, pendingOps.length, flushOfflineQueue]);
+
+  // Real-time SSE sync via Bearer fetch stream
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+
+    async function listenEvents() {
+      try {
+        const res = await fetch('/api/events', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() ?? '';
+          for (const block of blocks) {
+            if (block.includes('event: sync')) {
+              const wsRes = await fetch('/api/workspace', {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal,
+              });
+              if (wsRes.ok) applyWorkspace(await wsRes.json());
+            }
+          }
+        }
+      } catch {
+        // stream closed
+      }
+    }
+
+    void listenEvents();
+    return () => controller.abort();
+  }, [token, applyWorkspace]);
+
+  const handleSaveReport = useCallback(
+    async (input: {
+      reportId?: string;
+      ownerId?: string;
+      date: string;
+      breakfast: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
+      lunch: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
+      dinner: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
+      notes: string;
+    }): Promise<boolean> => {
+      if (!currentUser || !workspace) return false;
+      const clientId = input.reportId ?? `rep-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const payload = { ...input, clientId };
+
+      if (!navigator.onLine) {
+        // Save locally & queue for sync when back online
+        const bf = computeMealEntry(input.breakfast);
+        const lu = computeMealEntry(input.lunch);
+        const dn = computeMealEntry(input.dinner);
+        const totals = computeReportTotals(bf, lu, dn);
+        const nowIso = new Date().toISOString();
+        const localReport: DailyReport = {
+          id: clientId,
+          ownerId: input.ownerId ?? currentUser.id,
+          ownerName: currentUser.fullName,
+          ownerUsername: currentUser.username,
+          ownerRole: currentUser.role,
+          unitName: currentUser.unitName,
+          date: input.date,
+          breakfast: bf,
+          lunch: lu,
+          dinner: dn,
+          ...totals,
+          notes: input.notes,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        const nextReports = input.reportId
+          ? workspace.reports.map((r) => (r.id === input.reportId ? localReport : r))
+          : [localReport, ...workspace.reports];
+        applyWorkspace({ ...workspace, reports: nextReports });
+
+        const nextQueue: OfflineQueueOp[] = [
+          ...loadQueue(),
+          { id: clientId, action: 'upsert', reportId: input.reportId, payload },
+        ];
+        saveQueue(nextQueue);
+        setPendingOps(nextQueue);
+        notify('تم الحفظ محلياً — سيُرفع التقرير تلقائياً عند توفر الإنترنت.', 'ok');
+        return true;
+      }
+
+      try {
+        const res = await authFetch(
+          input.reportId ? `/api/reports/${input.reportId}` : '/api/reports',
+          {
+            method: input.reportId ? 'PUT' : 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+        const data = (await res.json()) as { error?: string; workspace?: WorkspacePayload };
+        if (!res.ok) {
+          notify(data.error ?? 'تعذّر حفظ التقرير.', 'err');
+          return false;
+        }
+        if (data.workspace) applyWorkspace(data.workspace);
+        notify(input.reportId ? 'تم تعديل التقرير وحفظه بنجاح.' : 'تم حفظ تقرير اليوم وحساب التكلفة.', 'ok');
+        return true;
+      } catch {
+        notify('تعذّر الاتصال بالخادم، تحقق من الإنترنت.', 'err');
+        return false;
+      }
+    },
+    [currentUser, workspace, authFetch, applyWorkspace, notify],
+  );
+
+  const handleDeleteReport = useCallback(
+    async (report: DailyReport) => {
+      if (!workspace) return;
+      if (!navigator.onLine) {
+        applyWorkspace({
+          ...workspace,
+          reports: workspace.reports.filter((r) => r.id !== report.id),
+        });
+        const nextQueue: OfflineQueueOp[] = [
+          ...loadQueue(),
+          { id: `del-${Date.now()}`, action: 'delete', reportId: report.id },
+        ];
+        saveQueue(nextQueue);
+        setPendingOps(nextQueue);
+        notify('تم الحذف محلياً — سيُزامَن عند عودة الإنترنت.', 'ok');
+        return;
+      }
+
+      try {
+        const res = await authFetch(`/api/reports/${report.id}`, { method: 'DELETE' });
+        const data = (await res.json()) as { error?: string; workspace?: WorkspacePayload };
+        if (!res.ok) {
+          notify(data.error ?? 'تعذّر حذف التقرير.', 'err');
+          return;
+        }
+        if (data.workspace) applyWorkspace(data.workspace);
+        notify('تم حذف التقرير بنجاح.', 'ok');
+      } catch {
+        notify('تعذّر الاتصال بالخادم.', 'err');
+      }
+    },
+    [workspace, authFetch, applyWorkspace, notify],
+  );
+
+  const handleAuthenticated = (newToken: string, user: UserPublic, ws: WorkspacePayload) => {
+    setToken(newToken);
+    setCurrentUser(user);
+    applyWorkspace(ws);
+    setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: ws.settings.appTitle }));
+    setActiveTab('meals');
+    notify(`مرحباً ${user.fullName}`, 'ok');
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (token) {
+        await fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    } catch {
+      // ignore
+    }
+    setToken(null);
+    setCurrentUser(null);
+    setWorkspace(null);
+    try {
+      localStorage.removeItem(OFFLINE_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  if (authStatus.loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-slate-950">
+        <div className="text-center">
+          <div className="flex justify-center">
+            <BrandLogo size={48} />
+          </div>
+          <p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-400">
+            جارٍ تحميل تكلفتي...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!token || !currentUser || !workspace) {
+    return (
+      <>
+        <AuthScreen
+          needsSetup={authStatus.needsSetup}
+          appTitle={authStatus.appTitle}
+          onAuthenticated={handleAuthenticated}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  const isAdmin = currentUser.role === 'admin';
+
+  // Admin panel tab is STRICTLY excluded for storekeepers and department heads
+  const navItems: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof Calculator }> = [
+    { id: 'meals', label: 'الوجبات اليومية', shortLabel: 'الوجبات', icon: Calculator },
+    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: BarChart3 },
+    ...(isAdmin ? [{ id: 'admin' as const, label: 'لوحة المدير', shortLabel: 'المدير', icon: Shield }] : []),
+    { id: 'contact', label: 'تواصل معي', shortLabel: 'تواصل', icon: MessageCircle },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 flex">
+      {/* Desktop Sidebar */}
+      <aside className="no-print hidden md:flex md:w-64 md:flex-col border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 sticky top-0 h-screen">
+        <div className="px-5 py-5 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
+          <BrandLogo size={38} />
+          <div className="min-w-0">
+            <p className="font-display text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
+              تكلفتي
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              {ROLE_LABELS[currentUser.role]}
+            </p>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] ${
+                  active
+                    ? 'bg-teal-700/10 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          {pendingOps.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void flushOfflineQueue()}
+              disabled={syncing || !isOnline}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 min-h-[40px]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <span>مزامنة ({pendingOps.length})</span>
+            </button>
+          )}
+          <div className="px-2">
+            <PWAInstallButton />
+          </div>
+          <div className="flex items-center justify-between gap-2 px-2 py-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{currentUser.fullName}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{currentUser.unitName}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="تبديل المظهر"
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPasswordModal(true)}
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
+          >
+            <KeyRound className="h-4 w-4" />
+            <span>تغيير كلمة المرور</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>تسجيل الخروج</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="no-print md:hidden sticky top-0 z-30 h-12 px-4 flex items-center justify-between gap-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <BrandLogo size={26} />
+            <span className="font-display text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+              تكلفتي · {ROLE_LABELS[currentUser.role]}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {pendingOps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void flushOfflineQueue()}
+                className="rounded-lg p-2 text-amber-600 min-w-[40px] min-h-[40px] flex items-center justify-center"
+                aria-label="مزامنة التقارير"
+              >
+                <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPasswordModal(true)}
+              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+              aria-label="تغيير كلمة المرور"
+            >
+              <KeyRound className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+              aria-label="تبديل المظهر"
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+              aria-label="تسجيل الخروج"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
+          {activeTab === 'meals' && (
+            <MealEntryView
+              reports={workspace.reports}
+              users={workspace.users}
+              currentUser={currentUser}
+              currency={workspace.settings.currency}
+              initialEditReport={reportToEdit}
+              onClearInitialEditReport={() => setReportToEdit(null)}
+              onSaveReport={handleSaveReport}
+              onDeleteReport={handleDeleteReport}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              reports={workspace.reports}
+              users={workspace.users}
+              currentUser={currentUser}
+              appTitle={workspace.settings.appTitle}
+              currency={workspace.settings.currency}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'admin' && isAdmin && (
+            <AdminView
+              users={workspace.users}
+              reports={workspace.reports}
+              settings={workspace.settings}
+              cloudProvider={workspace.cloudProvider}
+              currentUser={currentUser}
+              authFetch={authFetch}
+              onWorkspaceUpdated={applyWorkspace}
+              onEditUserReport={(rep) => {
+                setReportToEdit(rep);
+                setActiveTab('meals');
+              }}
+              onDeleteReport={handleDeleteReport}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'contact' && (
+            <ContactView
+              appTitle={workspace.settings.appTitle}
+              socialLinks={workspace.settings.socialLinks}
+              isAdmin={isAdmin}
+              onOpenAdminSettings={isAdmin ? () => setActiveTab('admin') : undefined}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Nav */}
+      <nav
+        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-30 h-14 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid items-center ${
+          navItems.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+        aria-label="التنقل الرئيسي"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
+                active ? 'text-teal-700 dark:text-teal-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Icon className="h-[19px] w-[19px]" />
+              <span className="text-[10px] whitespace-nowrap">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {toast && (
+        <div
+          role="status"
+          className={`no-print fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap ${
+            toast.tone === 'err'
+              ? 'bg-red-700 text-white'
+              : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+
+      {showPasswordModal && (
+        <ChangePasswordModal
+          username={currentUser.username}
+          authFetch={authFetch}
+          onTokenRotated={(newToken) => setToken(newToken)}
+          onClose={() => setShowPasswordModal(false)}
+          onNotify={notify}
+        />
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+}

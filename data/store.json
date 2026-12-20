@@ -1,0 +1,758 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-20T02:02:18.881Z",
+  "settings": {
+    "institutionName": "المطعم الجامعي المركزي — النور",
+    "currency": "د.ج",
+    "defaultStudents": 450,
+    "dailyBudgetPerStudent": 185,
+    "academicPeriod": "السنة الدراسية 2026 / 2027"
+  },
+  "items": [
+    {
+      "id": "item-01",
+      "code": "GR-101",
+      "name": "سميد متوسط (كسكس)",
+      "category": "grains",
+      "unit": "كغ",
+      "quantity": 320,
+      "minStock": 100,
+      "unitPrice": 120,
+      "supplier": "مطاحن الهضاب",
+      "expiryDate": "2027-06-18",
+      "storageLocation": "الرف A1 — الجاف",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-02",
+      "code": "GR-102",
+      "name": "عدس أخضر محلي",
+      "category": "grains",
+      "unit": "كغ",
+      "quantity": 145,
+      "minStock": 60,
+      "unitPrice": 310,
+      "supplier": "تعاونية الحبوب",
+      "expiryDate": "2027-07-28",
+      "storageLocation": "الرف A2 — الجاف",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-03",
+      "code": "GR-103",
+      "name": "أرز أبيض بسمتي",
+      "category": "grains",
+      "unit": "كغ",
+      "quantity": 82,
+      "minStock": 90,
+      "unitPrice": 240,
+      "supplier": "شركة النخبة للتوزيع",
+      "expiryDate": "2027-08-17",
+      "storageLocation": "الرف A3 — الجاف",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-04",
+      "code": "GR-104",
+      "name": "حمص جاف منقّى",
+      "category": "grains",
+      "unit": "كغ",
+      "quantity": 110,
+      "minStock": 50,
+      "unitPrice": 360,
+      "supplier": "تعاونية الحبوب",
+      "expiryDate": "2027-07-18",
+      "storageLocation": "الرف A4 — الجاف",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-05",
+      "code": "GR-105",
+      "name": "معكرونة (سباغيتي)",
+      "category": "grains",
+      "unit": "كغ",
+      "quantity": 175,
+      "minStock": 80,
+      "unitPrice": 135,
+      "supplier": "مطاحن الهضاب",
+      "expiryDate": "2027-10-16",
+      "storageLocation": "الرف A5 — الجاف",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-06",
+      "code": "PR-201",
+      "name": "لحم دجاج طازج (صدر)",
+      "category": "proteins",
+      "unit": "كغ",
+      "quantity": 96,
+      "minStock": 75,
+      "unitPrice": 780,
+      "supplier": "مزرعة الوفاء للدواجن",
+      "expiryDate": "2026-12-25",
+      "storageLocation": "غرفة التبريد 1",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-07",
+      "code": "PR-202",
+      "name": "لحم بقري هبر",
+      "category": "proteins",
+      "unit": "كغ",
+      "quantity": 42,
+      "minStock": 50,
+      "unitPrice": 1850,
+      "supplier": "ملحمة البركة المعتمدة",
+      "expiryDate": "2026-12-26",
+      "storageLocation": "غرفة التبريد 1",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-08",
+      "code": "PR-203",
+      "name": "بيض طازج (طبق 30)",
+      "category": "proteins",
+      "unit": "حبة",
+      "quantity": 1800,
+      "minStock": 600,
+      "unitPrice": 20,
+      "supplier": "مزرعة الوفاء للدواجن",
+      "expiryDate": "2027-01-07",
+      "storageLocation": "غرفة التبريد 2",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-09",
+      "code": "DA-301",
+      "name": "حليب مبستر",
+      "category": "dairy",
+      "unit": "لتر",
+      "quantity": 210,
+      "minStock": 150,
+      "unitPrice": 95,
+      "supplier": "ملبنة السهول",
+      "expiryDate": "2027-01-01",
+      "storageLocation": "غرفة التبريد 2",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-10",
+      "code": "DA-302",
+      "name": "ياغورت طبيعي للطلبة",
+      "category": "dairy",
+      "unit": "حبة",
+      "quantity": 920,
+      "minStock": 450,
+      "unitPrice": 40,
+      "supplier": "ملبنة السهول",
+      "expiryDate": "2027-01-03",
+      "storageLocation": "غرفة التبريد 2",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-11",
+      "code": "DA-303",
+      "name": "زبدة نباتية للطبخ",
+      "category": "dairy",
+      "unit": "كغ",
+      "quantity": 28,
+      "minStock": 35,
+      "unitPrice": 480,
+      "supplier": "شركة النخبة للتوزيع",
+      "expiryDate": "2027-03-05",
+      "storageLocation": "غرفة التبريد 2",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-12",
+      "code": "VG-401",
+      "name": "بطاطا استهلاكية",
+      "category": "produce",
+      "unit": "كغ",
+      "quantity": 480,
+      "minStock": 180,
+      "unitPrice": 85,
+      "supplier": "سوق الخضر الجهوي",
+      "expiryDate": "2027-01-10",
+      "storageLocation": "مخزن الخضر المهوّى",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-13",
+      "code": "VG-402",
+      "name": "طماطم طازجة",
+      "category": "produce",
+      "unit": "كغ",
+      "quantity": 120,
+      "minStock": 60,
+      "unitPrice": 110,
+      "supplier": "سوق الخضر الجهوي",
+      "expiryDate": "2026-12-27",
+      "storageLocation": "غرفة التبريد 3",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-14",
+      "code": "VG-403",
+      "name": "جزر وبصل وجلبانة موسمية",
+      "category": "produce",
+      "unit": "كغ",
+      "quantity": 165,
+      "minStock": 75,
+      "unitPrice": 105,
+      "supplier": "سوق الخضر الجهوي",
+      "expiryDate": "2027-01-05",
+      "storageLocation": "مخزن الخضر المهوّى",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-15",
+      "code": "VG-404",
+      "name": "تفاح موسمي للتحلية",
+      "category": "produce",
+      "unit": "كغ",
+      "quantity": 140,
+      "minStock": 80,
+      "unitPrice": 230,
+      "supplier": "بساتين الواحة",
+      "expiryDate": "2027-01-08",
+      "storageLocation": "غرفة التبريد 3",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-16",
+      "code": "OS-501",
+      "name": "زيت مائدة نباتي",
+      "category": "oils_spices",
+      "unit": "لتر",
+      "quantity": 185,
+      "minStock": 70,
+      "unitPrice": 160,
+      "supplier": "مجمع الزيوت الغذائية",
+      "expiryDate": "2027-11-05",
+      "storageLocation": "الرف B1 — الزيوت",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-17",
+      "code": "OS-502",
+      "name": "معجون طماطم مصبّر",
+      "category": "oils_spices",
+      "unit": "علبة",
+      "quantity": 95,
+      "minStock": 40,
+      "unitPrice": 290,
+      "supplier": "شركة النخبة للتوزيع",
+      "expiryDate": "2027-09-26",
+      "storageLocation": "الرف B2 — المعلبات",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    },
+    {
+      "id": "item-18",
+      "code": "BV-601",
+      "name": "خبز يومي طازج",
+      "category": "beverages",
+      "unit": "رغيف",
+      "quantity": 620,
+      "minStock": 300,
+      "unitPrice": 15,
+      "supplier": "مخبزة الأمل الحديثة",
+      "expiryDate": "2026-12-22",
+      "storageLocation": "خزانة الخبز",
+      "updatedAt": "2026-12-20T02:02:18.881Z",
+      "updatedBy": "النظام"
+    }
+  ],
+  "vouchers": [
+    {
+      "id": "vch-01",
+      "serialNumber": "IN-2026-0101",
+      "type": "internal",
+      "date": "2026-12-08",
+      "referenceDoc": "فاتورة #4481",
+      "counterparty": "مطاحن الهضاب",
+      "mealType": "general",
+      "studentCount": null,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-01",
+          "itemName": "سميد متوسط (كسكس)",
+          "unit": "كغ",
+          "quantity": 250,
+          "unitPrice": 120,
+          "total": 30000
+        },
+        {
+          "itemId": "item-05",
+          "itemName": "معكرونة (سباغيتي)",
+          "unit": "كغ",
+          "quantity": 150,
+          "unitPrice": 135,
+          "total": 20250
+        }
+      ],
+      "totalAmount": 50250,
+      "notes": "تزويد شهري للحبوب والعجائن بحالة مطابقة للمواصفات.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-08T02:02:18.882Z"
+    },
+    {
+      "id": "vch-02",
+      "serialNumber": "IN-2026-0102",
+      "type": "internal",
+      "date": "2026-12-12",
+      "referenceDoc": "فاتورة #9012",
+      "counterparty": "مزرعة الوفاء للدواجن",
+      "mealType": "general",
+      "studentCount": null,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-06",
+          "itemName": "لحم دجاج طازج (صدر)",
+          "unit": "كغ",
+          "quantity": 120,
+          "unitPrice": 780,
+          "total": 93600
+        },
+        {
+          "itemId": "item-08",
+          "itemName": "بيض طازج (طبق 30)",
+          "unit": "حبة",
+          "quantity": 1500,
+          "unitPrice": 20,
+          "total": 30000
+        }
+      ],
+      "totalAmount": 123600,
+      "notes": "تم التحقق من سلسلة التبريد عند الاستلام.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-12T02:02:18.882Z"
+    },
+    {
+      "id": "vch-03",
+      "serialNumber": "EX-2026-0201",
+      "type": "external",
+      "date": "2026-12-16",
+      "referenceDoc": "أمر طبخ #77",
+      "counterparty": "المطبخ الرئيسي — جناح الغداء",
+      "mealType": "lunch",
+      "studentCount": 450,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-01",
+          "itemName": "سميد متوسط (كسكس)",
+          "unit": "كغ",
+          "quantity": 45,
+          "unitPrice": 120,
+          "total": 5400
+        },
+        {
+          "itemId": "item-07",
+          "itemName": "لحم بقري هبر",
+          "unit": "كغ",
+          "quantity": 22,
+          "unitPrice": 1850,
+          "total": 40700
+        },
+        {
+          "itemId": "item-14",
+          "itemName": "جزر وبصل وجلبانة موسمية",
+          "unit": "كغ",
+          "quantity": 38,
+          "unitPrice": 105,
+          "total": 3990
+        },
+        {
+          "itemId": "item-04",
+          "itemName": "حمص جاف منقّى",
+          "unit": "كغ",
+          "quantity": 14,
+          "unitPrice": 360,
+          "total": 5040
+        },
+        {
+          "itemId": "item-16",
+          "itemName": "زيت مائدة نباتي",
+          "unit": "لتر",
+          "quantity": 10,
+          "unitPrice": 160,
+          "total": 1600
+        },
+        {
+          "itemId": "item-10",
+          "itemName": "ياغورت طبيعي للطلبة",
+          "unit": "حبة",
+          "quantity": 450,
+          "unitPrice": 40,
+          "total": 18000
+        }
+      ],
+      "totalAmount": 74730,
+      "notes": "صرف وجبة كسكس تقليدي باللحم والخضر لـ 450 طالباً.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-16T02:02:18.882Z"
+    },
+    {
+      "id": "vch-04",
+      "serialNumber": "EX-2026-0202",
+      "type": "external",
+      "date": "2026-12-18",
+      "referenceDoc": "أمر طبخ #78",
+      "counterparty": "المطبخ الرئيسي — جناح الغداء",
+      "mealType": "lunch",
+      "studentCount": 460,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-03",
+          "itemName": "أرز أبيض بسمتي",
+          "unit": "كغ",
+          "quantity": 38,
+          "unitPrice": 240,
+          "total": 9120
+        },
+        {
+          "itemId": "item-06",
+          "itemName": "لحم دجاج طازج (صدر)",
+          "unit": "كغ",
+          "quantity": 42,
+          "unitPrice": 780,
+          "total": 32760
+        },
+        {
+          "itemId": "item-13",
+          "itemName": "طماطم طازجة",
+          "unit": "كغ",
+          "quantity": 26,
+          "unitPrice": 110,
+          "total": 2860
+        },
+        {
+          "itemId": "item-15",
+          "itemName": "تفاح موسمي للتحلية",
+          "unit": "كغ",
+          "quantity": 55,
+          "unitPrice": 230,
+          "total": 12650
+        },
+        {
+          "itemId": "item-18",
+          "itemName": "خبز يومي طازج",
+          "unit": "رغيف",
+          "quantity": 460,
+          "unitPrice": 15,
+          "total": 6900
+        }
+      ],
+      "totalAmount": 64290,
+      "notes": "وجبة أرز بصلصة الطماطم وصدر الدجاج.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-18T02:02:18.882Z"
+    },
+    {
+      "id": "vch-05",
+      "serialNumber": "IN-2026-0103",
+      "type": "internal",
+      "date": "2026-12-19",
+      "referenceDoc": "فاتورة #5109",
+      "counterparty": "سوق الخضر الجهوي",
+      "mealType": "general",
+      "studentCount": null,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-12",
+          "itemName": "بطاطا استهلاكية",
+          "unit": "كغ",
+          "quantity": 300,
+          "unitPrice": 85,
+          "total": 25500
+        },
+        {
+          "itemId": "item-13",
+          "itemName": "طماطم طازجة",
+          "unit": "كغ",
+          "quantity": 90,
+          "unitPrice": 110,
+          "total": 9900
+        },
+        {
+          "itemId": "item-15",
+          "itemName": "تفاح موسمي للتحلية",
+          "unit": "كغ",
+          "quantity": 100,
+          "unitPrice": 230,
+          "total": 23000
+        }
+      ],
+      "totalAmount": 58400,
+      "notes": "توريد خضر وفواكه طازجة للأسبوع الحالي.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-19T02:02:18.882Z"
+    },
+    {
+      "id": "vch-06",
+      "serialNumber": "EX-2026-0203",
+      "type": "external",
+      "date": "2026-12-20",
+      "referenceDoc": "أمر طبخ #79",
+      "counterparty": "المطبخ الرئيسي — وجبة العشاء",
+      "mealType": "dinner",
+      "studentCount": 440,
+      "status": "approved",
+      "lines": [
+        {
+          "itemId": "item-02",
+          "itemName": "عدس أخضر محلي",
+          "unit": "كغ",
+          "quantity": 35,
+          "unitPrice": 310,
+          "total": 10850
+        },
+        {
+          "itemId": "item-12",
+          "itemName": "بطاطا استهلاكية",
+          "unit": "كغ",
+          "quantity": 40,
+          "unitPrice": 85,
+          "total": 3400
+        },
+        {
+          "itemId": "item-17",
+          "itemName": "معجون طماطم مصبّر",
+          "unit": "علبة",
+          "quantity": 12,
+          "unitPrice": 290,
+          "total": 3480
+        },
+        {
+          "itemId": "item-16",
+          "itemName": "زيت مائدة نباتي",
+          "unit": "لتر",
+          "quantity": 8,
+          "unitPrice": 160,
+          "total": 1280
+        },
+        {
+          "itemId": "item-18",
+          "itemName": "خبز يومي طازج",
+          "unit": "رغيف",
+          "quantity": 440,
+          "unitPrice": 15,
+          "total": 6600
+        }
+      ],
+      "totalAmount": 25610,
+      "notes": "وجبة حساء العدس بالبطاطا مع الخبز.",
+      "createdBy": "أمين المخزن (أرشيف)",
+      "createdById": "seed",
+      "createdAt": "2026-12-20T02:02:18.881Z"
+    }
+  ],
+  "mealPlans": [
+    {
+      "id": "meal-01",
+      "date": "2026-12-20",
+      "mealType": "breakfast",
+      "title": "فطور صباحي متوازن (حليب وخبز وزبدة)",
+      "studentCount": 450,
+      "allocatedBudgetPerStudent": 45,
+      "items": [
+        {
+          "itemId": "item-09",
+          "itemName": "حليب مبستر",
+          "unit": "لتر",
+          "gramsPerStudent": 200,
+          "unitPrice": 95,
+          "totalQuantity": 90,
+          "totalCost": 8550
+        },
+        {
+          "itemId": "item-18",
+          "itemName": "خبز يومي طازج",
+          "unit": "رغيف",
+          "gramsPerStudent": 500,
+          "unitPrice": 15,
+          "totalQuantity": 225,
+          "totalCost": 3375
+        },
+        {
+          "itemId": "item-11",
+          "itemName": "زبدة نباتية للطبخ",
+          "unit": "كغ",
+          "gramsPerStudent": 15,
+          "unitPrice": 480,
+          "totalQuantity": 6.75,
+          "totalCost": 3240
+        }
+      ],
+      "totalCost": 15165,
+      "costPerStudent": 33.7,
+      "createdBy": "النظام",
+      "updatedAt": "2026-12-20T02:02:18.881Z"
+    },
+    {
+      "id": "meal-02",
+      "date": "2026-12-20",
+      "mealType": "lunch",
+      "title": "كسكس باللحم البقري والخضر الموسمية",
+      "studentCount": 450,
+      "allocatedBudgetPerStudent": 185,
+      "items": [
+        {
+          "itemId": "item-01",
+          "itemName": "سميد متوسط (كسكس)",
+          "unit": "كغ",
+          "gramsPerStudent": 100,
+          "unitPrice": 120,
+          "totalQuantity": 45,
+          "totalCost": 5400
+        },
+        {
+          "itemId": "item-07",
+          "itemName": "لحم بقري هبر",
+          "unit": "كغ",
+          "gramsPerStudent": 50,
+          "unitPrice": 1850,
+          "totalQuantity": 22.5,
+          "totalCost": 41625
+        },
+        {
+          "itemId": "item-04",
+          "itemName": "حمص جاف منقّى",
+          "unit": "كغ",
+          "gramsPerStudent": 30,
+          "unitPrice": 360,
+          "totalQuantity": 13.5,
+          "totalCost": 4860
+        },
+        {
+          "itemId": "item-14",
+          "itemName": "جزر وبصل وجلبانة موسمية",
+          "unit": "كغ",
+          "gramsPerStudent": 90,
+          "unitPrice": 105,
+          "totalQuantity": 40.5,
+          "totalCost": 4252.5
+        },
+        {
+          "itemId": "item-16",
+          "itemName": "زيت مائدة نباتي",
+          "unit": "لتر",
+          "gramsPerStudent": 20,
+          "unitPrice": 160,
+          "totalQuantity": 9,
+          "totalCost": 1440
+        },
+        {
+          "itemId": "item-15",
+          "itemName": "تفاح موسمي للتحلية",
+          "unit": "كغ",
+          "gramsPerStudent": 120,
+          "unitPrice": 230,
+          "totalQuantity": 54,
+          "totalCost": 12420
+        }
+      ],
+      "totalCost": 69997.5,
+      "costPerStudent": 155.55,
+      "createdBy": "النظام",
+      "updatedAt": "2026-12-20T02:02:18.881Z"
+    },
+    {
+      "id": "meal-03",
+      "date": "2026-12-20",
+      "mealType": "dinner",
+      "title": "حساء العدس بالبطاطا والدجاج",
+      "studentCount": 440,
+      "allocatedBudgetPerStudent": 120,
+      "items": [
+        {
+          "itemId": "item-02",
+          "itemName": "عدس أخضر محلي",
+          "unit": "كغ",
+          "gramsPerStudent": 80,
+          "unitPrice": 310,
+          "totalQuantity": 35.2,
+          "totalCost": 10912
+        },
+        {
+          "itemId": "item-12",
+          "itemName": "بطاطا استهلاكية",
+          "unit": "كغ",
+          "gramsPerStudent": 90,
+          "unitPrice": 85,
+          "totalQuantity": 39.6,
+          "totalCost": 3366
+        },
+        {
+          "itemId": "item-06",
+          "itemName": "لحم دجاج طازج (صدر)",
+          "unit": "كغ",
+          "gramsPerStudent": 60,
+          "unitPrice": 780,
+          "totalQuantity": 26.4,
+          "totalCost": 20592
+        },
+        {
+          "itemId": "item-17",
+          "itemName": "معجون طماطم مصبّر",
+          "unit": "علبة",
+          "gramsPerStudent": 25,
+          "unitPrice": 290,
+          "totalQuantity": 11,
+          "totalCost": 3190
+        },
+        {
+          "itemId": "item-18",
+          "itemName": "خبز يومي طازج",
+          "unit": "رغيف",
+          "gramsPerStudent": 1000,
+          "unitPrice": 15,
+          "totalQuantity": 440,
+          "totalCost": 6600
+        }
+      ],
+      "totalCost": 44660,
+      "costPerStudent": 101.5,
+      "createdBy": "النظام",
+      "updatedAt": "2026-12-20T02:02:18.881Z"
+    }
+  ],
+  "users": [],
+  "auditLogs": [
+    {
+      "id": "log-init",
+      "timestamp": "2026-12-20T02:02:18.881Z",
+      "actor": "النظام",
+      "role": "admin",
+      "action": "تهيئة قاعدة البيانات الأولية",
+      "details": "تم تحميل 18 صنفاً غذائياً و6 وصولات نموذجية و3 خطط وجبات جاهزة للتخصيص."
+    }
+  ]
+}

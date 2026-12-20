@@ -1,0 +1,554 @@
+import { useMemo, useState } from 'react';
+import { Download, FileText, Printer } from 'lucide-react';
+import { ROLE_LABELS, type DailyReport, type UserPublic } from '../types.ts';
+import { downloadCSV, formatDateArabic, formatMoney, formatMonthArabic } from '../lib/format.ts';
+import {
+  buildPrintableReportHtml,
+  downloadPrintableHtml,
+  printReportDocument,
+  type PrintReportInput,
+} from '../lib/printReport.ts';
+import { BrandLogo } from './BrandLogo.tsx';
+
+interface ReportsViewProps {
+  reports: DailyReport[];
+  users: UserPublic[];
+  currentUser: UserPublic;
+  appTitle: string;
+  currency: string;
+  onNotify: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+interface AggRow {
+  key: string;
+  label: string;
+  breakfastAmt: number;
+  breakfastStudents: number;
+  breakfastServed: number;
+  lunchAmt: number;
+  lunchStudents: number;
+  lunchServed: number;
+  dinnerAmt: number;
+  dinnerStudents: number;
+  dinnerServed: number;
+  totalCooked: number;
+  totalServed: number;
+  totalStudents: number;
+  totalAmount: number;
+}
+
+function addToAgg(target: AggRow, r: DailyReport) {
+  target.breakfastAmt += r.breakfast.amount;
+  target.breakfastStudents += r.breakfast.studentCount;
+  target.breakfastServed += r.breakfast.servedMeals;
+  target.lunchAmt += r.lunch.amount;
+  target.lunchStudents += r.lunch.studentCount;
+  target.lunchServed += r.lunch.servedMeals;
+  target.dinnerAmt += r.dinner.amount;
+  target.dinnerStudents += r.dinner.studentCount;
+  target.dinnerServed += r.dinner.servedMeals;
+  target.totalCooked += r.totalCooked;
+  target.totalServed += r.totalServed;
+  target.totalStudents += r.totalStudents;
+  target.totalAmount += r.totalAmount;
+}
+
+function emptyAgg(key: string, label: string): AggRow {
+  return {
+    key,
+    label,
+    breakfastAmt: 0,
+    breakfastStudents: 0,
+    breakfastServed: 0,
+    lunchAmt: 0,
+    lunchStudents: 0,
+    lunchServed: 0,
+    dinnerAmt: 0,
+    dinnerStudents: 0,
+    dinnerServed: 0,
+    totalCooked: 0,
+    totalServed: 0,
+    totalStudents: 0,
+    totalAmount: 0,
+  };
+}
+
+export function ReportsView({
+  reports,
+  users,
+  currentUser,
+  appTitle,
+  currency,
+  onNotify,
+}: ReportsViewProps) {
+  const isAdmin = currentUser.role === 'admin';
+  const [tab, setTab] = useState<'daily' | 'monthly' | 'annual'>('monthly');
+  const [selectedUserId, setSelectedUserId] = useState<string>('all');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedYear, setSelectedYear] = useState(() => new Date().toISOString().slice(0, 4));
+
+  const scopedReports = useMemo(() => {
+    if (!isAdmin || selectedUserId === 'all') return reports;
+    return reports.filter((r) => r.ownerId === selectedUserId);
+  }, [reports, isAdmin, selectedUserId]);
+
+  const availableMonths = useMemo(() => {
+    const s = new Set<string>([new Date().toISOString().slice(0, 7)]);
+    scopedReports.forEach((r) => s.add(r.date.slice(0, 7)));
+    return Array.from(s).sort().reverse();
+  }, [scopedReports]);
+
+  const availableYears = useMemo(() => {
+    const s = new Set<string>([new Date().toISOString().slice(0, 4)]);
+    scopedReports.forEach((r) => s.add(r.date.slice(0, 4)));
+    return Array.from(s).sort().reverse();
+  }, [scopedReports]);
+
+  const rows: AggRow[] = useMemo(() => {
+    if (tab === 'daily') {
+      return scopedReports
+        .filter((r) => r.date.startsWith(selectedMonth))
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((r) => {
+          const row = emptyAgg(r.id, `${formatDateArabic(r.date)}${isAdmin && selectedUserId === 'all' ? ` — ${r.ownerName}` : ''}`);
+          addToAgg(row, r);
+          return row;
+        });
+    }
+
+    if (tab === 'monthly') {
+      const map = new Map<string, AggRow>();
+      for (const r of scopedReports) {
+        if (!r.date.startsWith(selectedYear)) continue;
+        const ym = r.date.slice(0, 7);
+        const row = map.get(ym) ?? emptyAgg(ym, formatMonthArabic(ym));
+        addToAgg(row, r);
+        map.set(ym, row);
+      }
+      return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+    }
+
+    const map = new Map<string, AggRow>();
+    for (const r of scopedReports) {
+      const y = r.date.slice(0, 4);
+      const row = map.get(y) ?? emptyAgg(y, `سنة ${y}`);
+      addToAgg(row, r);
+      map.set(y, row);
+    }
+    return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
+  }, [scopedReports, tab, selectedMonth, selectedYear, isAdmin, selectedUserId]);
+
+  const grand = useMemo(() => {
+    const g = emptyAgg('grand', 'المجموع العام');
+    for (const row of rows) {
+      g.breakfastAmt += row.breakfastAmt;
+      g.breakfastStudents += row.breakfastStudents;
+      g.breakfastServed += row.breakfastServed;
+      g.lunchAmt += row.lunchAmt;
+      g.lunchStudents += row.lunchStudents;
+      g.lunchServed += row.lunchServed;
+      g.dinnerAmt += row.dinnerAmt;
+      g.dinnerStudents += row.dinnerStudents;
+      g.dinnerServed += row.dinnerServed;
+      g.totalCooked += row.totalCooked;
+      g.totalServed += row.totalServed;
+      g.totalStudents += row.totalStudents;
+      g.totalAmount += row.totalAmount;
+    }
+    return g;
+  }, [rows]);
+
+  const avg = (amount: number, students: number) => (students > 0 ? amount / students : 0);
+
+  const activeOwnerLabel =
+    isAdmin && selectedUserId !== 'all'
+      ? users.find((u) => u.id === selectedUserId)?.fullName ?? 'مستخدم'
+      : isAdmin
+        ? 'جميع الوحدات والأمناء'
+        : `${currentUser.fullName} — ${currentUser.unitName} (${ROLE_LABELS[currentUser.role]})`;
+
+  const periodTitle =
+    tab === 'daily'
+      ? `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth)}`
+      : tab === 'monthly'
+        ? `التقرير الشهري لسنة ${selectedYear}`
+        : 'التقرير السنوي الشامل';
+
+  const handleExport = () => {
+    downloadCSV(
+      `taklufati-${tab}-report.csv`,
+      [
+        'الفترة',
+        `مبلغ الفطور (${currency})`,
+        'متوسط الفطور للطالب',
+        `مبلغ الغداء (${currency})`,
+        'متوسط الغداء للطالب',
+        `مبلغ العشاء (${currency})`,
+        'متوسط العشاء للطالب',
+        'الوجبات المطهية',
+        'الوجبات المقدمة',
+        'إجمالي الطلبة',
+        `المبلغ الإجمالي (${currency})`,
+        'متوسط تكلفة الطالب',
+      ],
+      [
+        ...rows.map((r) => [
+          r.label,
+          r.breakfastAmt,
+          Math.round(avg(r.breakfastAmt, r.breakfastStudents) * 100) / 100,
+          r.lunchAmt,
+          Math.round(avg(r.lunchAmt, r.lunchStudents) * 100) / 100,
+          r.dinnerAmt,
+          Math.round(avg(r.dinnerAmt, r.dinnerStudents) * 100) / 100,
+          r.totalCooked,
+          r.totalServed,
+          r.totalStudents,
+          r.totalAmount,
+          Math.round(avg(r.totalAmount, r.totalStudents) * 100) / 100,
+        ]),
+        [
+          grand.label,
+          grand.breakfastAmt,
+          Math.round(avg(grand.breakfastAmt, grand.breakfastStudents) * 100) / 100,
+          grand.lunchAmt,
+          Math.round(avg(grand.lunchAmt, grand.lunchStudents) * 100) / 100,
+          grand.dinnerAmt,
+          Math.round(avg(grand.dinnerAmt, grand.dinnerStudents) * 100) / 100,
+          grand.totalCooked,
+          grand.totalServed,
+          grand.totalStudents,
+          grand.totalAmount,
+          Math.round(avg(grand.totalAmount, grand.totalStudents) * 100) / 100,
+        ],
+      ],
+    );
+    onNotify('تم حفظ وتصدير التقرير بصيغة CSV بنجاح.', 'ok');
+  };
+
+  const buildPrintPayload = (): PrintReportInput => ({
+    appTitle,
+    periodTitle,
+    ownerLabel: activeOwnerLabel,
+    summaryCards: [
+      {
+        label: 'فطور الصباح',
+        value: formatMoney(grand.breakfastAmt, currency),
+        sub: `للطالب: ${formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}`,
+      },
+      {
+        label: 'وجبة الغداء',
+        value: formatMoney(grand.lunchAmt, currency),
+        sub: `للطالب: ${formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}`,
+      },
+      {
+        label: 'وجبة العشاء',
+        value: formatMoney(grand.dinnerAmt, currency),
+        sub: `للطالب: ${formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}`,
+      },
+      {
+        label: 'المجموع العام',
+        value: formatMoney(grand.totalAmount, currency),
+        sub: `متوسط الطالب: ${formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}`,
+      },
+    ],
+    rows: rows.map((r) => ({
+      label: r.label,
+      breakfastText: formatMoney(r.breakfastAmt, currency),
+      breakfastSub: `${formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}/طالب`,
+      lunchText: formatMoney(r.lunchAmt, currency),
+      lunchSub: `${formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}/طالب`,
+      dinnerText: formatMoney(r.dinnerAmt, currency),
+      dinnerSub: `${formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}/طالب`,
+      cookedServed: `${r.totalCooked} / ${r.totalServed}`,
+      students: String(r.totalStudents),
+      totalAmount: formatMoney(r.totalAmount, currency),
+      avgCost: formatMoney(avg(r.totalAmount, r.totalStudents), currency),
+    })),
+    grandRow:
+      rows.length > 0
+        ? {
+            label: grand.label,
+            breakfastText: formatMoney(grand.breakfastAmt, currency),
+            breakfastSub: '',
+            lunchText: formatMoney(grand.lunchAmt, currency),
+            lunchSub: '',
+            dinnerText: formatMoney(grand.dinnerAmt, currency),
+            dinnerSub: '',
+            cookedServed: `${grand.totalCooked} / ${grand.totalServed}`,
+            students: String(grand.totalStudents),
+            totalAmount: formatMoney(grand.totalAmount, currency),
+            avgCost: formatMoney(avg(grand.totalAmount, grand.totalStudents), currency),
+          }
+        : null,
+  });
+
+  const handlePrint = () => {
+    const result = printReportDocument(buildPrintPayload());
+    if (result === 'downloaded') {
+      onNotify('تم تنزيل نسخة جاهزة للطباعة (HTML) بشعار التطبيق والتاريخ والوقت.', 'ok');
+    }
+  };
+
+  const handleDownloadPrintable = () => {
+    const payload = buildPrintPayload();
+    downloadPrintableHtml(buildPrintableReportHtml(payload), `taklufati-${tab}-report`);
+    onNotify('تم حفظ نسخة التقرير الجاهزة للطباعة مع الشعار والتاريخ والوقت.', 'ok');
+  };
+
+  const nowPrintStamp = new Date();
+
+  return (
+    <div className="space-y-6">
+      {/* Visible only on native Ctrl+P print */}
+      <div className="hidden print:flex items-center justify-between border-b-2 border-teal-700 pb-4 mb-4">
+        <div className="flex items-center gap-3">
+          <BrandLogo size={44} animate={false} />
+          <div>
+            <p className="font-display text-lg font-bold text-slate-900">{appTitle}</p>
+            <p className="text-xs text-slate-600">{periodTitle} — {activeOwnerLabel}</p>
+          </div>
+        </div>
+        <div className="text-left text-xs text-slate-700">
+          <p>تاريخ الطباعة: {nowPrintStamp.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+          <p className="font-num">الوقت: {nowPrintStamp.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {appTitle} · {activeOwnerLabel}
+          </p>
+          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+            {periodTitle}
+          </h1>
+        </div>
+        <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[42px]"
+          >
+            <Download className="h-4 w-4" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadPrintable}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[42px]"
+          >
+            <FileText className="h-4 w-4" />
+            <span>نسخة للطباعة</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[42px]"
+          >
+            <Printer className="h-4 w-4" />
+            <span>طباعة التقرير</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+          {(
+            [
+              ['daily', 'اليومي'],
+              ['monthly', 'الشهري'],
+              ['annual', 'السنوي'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setTab(val)}
+              className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                tab === val
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === 'daily' && (
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+            >
+              {availableMonths.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonthArabic(m)}
+                </option>
+              ))}
+            </select>
+          )}
+          {tab === 'monthly' && (
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  سنة {y}
+                </option>
+              ))}
+            </select>
+          )}
+          {isAdmin && (
+            <select
+              value={selectedUserId}
+              onChange={(e) => setSelectedUserId(e.target.value)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+            >
+              <option value="all">جميع المستخدمين والوحدات</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName} — {u.unitName}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print-break-inside-avoid">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">فطور الصباح</p>
+          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+            {formatMoney(grand.breakfastAmt, currency)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            للطالب: {formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">وجبة الغداء</p>
+          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+            {formatMoney(grand.lunchAmt, currency)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            للطالب: {formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs text-slate-500">وجبة العشاء</p>
+          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+            {formatMoney(grand.dinnerAmt, currency)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            للطالب: {formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-teal-700/25 bg-teal-50/60 dark:bg-teal-950/30 p-4">
+          <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">المجموع العام</p>
+          <p className="mt-1.5 font-num text-xl font-bold text-teal-800 dark:text-teal-300 text-right">
+            {formatMoney(grand.totalAmount, currency)}
+          </p>
+          <p className="mt-1 text-xs text-teal-700 dark:text-teal-400">
+            متوسط الطالب: {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
+          </p>
+        </div>
+      </section>
+
+      {/* Detailed Report Table */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="overflow-x-auto table-scroll">
+          <table className="w-full text-sm text-right">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
+                <th className="py-3 px-4 whitespace-nowrap">الفترة</th>
+                <th className="py-3 px-4 whitespace-nowrap">فطور الصباح</th>
+                <th className="py-3 px-4 whitespace-nowrap">وجبة الغداء</th>
+                <th className="py-3 px-4 whitespace-nowrap">وجبة العشاء</th>
+                <th className="py-3 px-4 whitespace-nowrap">المطهية / المقدمة</th>
+                <th className="py-3 px-4 whitespace-nowrap">الطلبة</th>
+                <th className="py-3 px-4 whitespace-nowrap">الإجمالي</th>
+                <th className="py-3 px-4 whitespace-nowrap text-left">تكلفة الطالب</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {rows.map((r) => (
+                <tr key={r.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                    {r.label}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-xs">
+                    <p className="font-num font-semibold">{formatMoney(r.breakfastAmt, currency)}</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}/طالب</p>
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-xs">
+                    <p className="font-num font-semibold">{formatMoney(r.lunchAmt, currency)}</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}/طالب</p>
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap text-xs">
+                    <p className="font-num font-semibold">{formatMoney(r.dinnerAmt, currency)}</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}/طالب</p>
+                  </td>
+                  <td className="py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 text-right whitespace-nowrap">
+                    {r.totalCooked} / {r.totalServed}
+                  </td>
+                  <td className="py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 text-right whitespace-nowrap">
+                    {r.totalStudents}
+                  </td>
+                  <td className="py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 text-right whitespace-nowrap">
+                    {formatMoney(r.totalAmount, currency)}
+                  </td>
+                  <td className="py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 text-left whitespace-nowrap">
+                    {formatMoney(avg(r.totalAmount, r.totalStudents), currency)}
+                  </td>
+                </tr>
+              ))}
+              {rows.length > 0 && (
+                <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700">
+                  <td className="py-3.5 px-4 text-slate-900 dark:text-white">{grand.label}</td>
+                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.breakfastAmt, currency)}</td>
+                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.lunchAmt, currency)}</td>
+                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.dinnerAmt, currency)}</td>
+                  <td className="py-3.5 px-4 font-num text-xs text-right">
+                    {grand.totalCooked} / {grand.totalServed}
+                  </td>
+                  <td className="py-3.5 px-4 font-num text-xs text-right">{grand.totalStudents}</td>
+                  <td className="py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 text-right">
+                    {formatMoney(grand.totalAmount, currency)}
+                  </td>
+                  <td className="py-3.5 px-4 font-num text-xs text-teal-700 dark:text-teal-400 text-left">
+                    {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
+                  </td>
+                </tr>
+              )}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                    لا توجد بيانات مسجلة ضمن هذه الفترة.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Print Signature Footer */}
+      <div className="hidden print:grid grid-cols-2 gap-12 pt-12 text-center text-xs text-slate-700">
+        <div>
+          <p className="font-bold">إمضاء المسؤول / أمين المخزني</p>
+          <div className="mt-10 border-t border-slate-400 w-44 mx-auto" />
+        </div>
+        <div>
+          <p className="font-bold">إمضاء رئيس المصلحة / المدير</p>
+          <div className="mt-10 border-t border-slate-400 w-44 mx-auto" />
+        </div>
+      </div>
+    </div>
+  );
+}
