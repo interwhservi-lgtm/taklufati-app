@@ -25,6 +25,7 @@ import { AdminView } from './components/AdminView.tsx';
 import { ContactView } from './components/ContactView.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
+import { LiveDateTime } from './components/LiveDateTime.tsx';
 import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from './lib/usePWAInstall.tsx';
 
 type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
@@ -540,48 +541,62 @@ export default function App() {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="no-print md:hidden sticky top-0 z-30 h-12 px-4 flex items-center justify-between gap-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <BrandLogo size={26} />
-            <span className="font-display text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-              تكلفتي · {ROLE_LABELS[currentUser.role]}
-            </span>
+        <header className="no-print hidden md:flex sticky top-0 z-20 h-14 px-6 lg:px-8 items-center justify-between gap-4 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+              {workspace.settings.appTitle}
+            </p>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {pendingOps.length > 0 && (
+          <LiveDateTime variant="bar" />
+        </header>
+
+        <header className="no-print md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="h-12 px-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <BrandLogo size={26} />
+              <span className="font-display text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+                تكلفتي · {ROLE_LABELS[currentUser.role]}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {pendingOps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void flushOfflineQueue()}
+                  className="rounded-lg p-2 text-amber-600 min-w-[40px] min-h-[40px] flex items-center justify-center"
+                  aria-label="مزامنة التقارير"
+                >
+                  <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => void flushOfflineQueue()}
-                className="rounded-lg p-2 text-amber-600 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                aria-label="مزامنة التقارير"
+                onClick={() => setShowPasswordModal(true)}
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+                aria-label="تغيير كلمة المرور"
               >
-                <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+                <KeyRound className="h-4 w-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowPasswordModal(true)}
-              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-              aria-label="تغيير كلمة المرور"
-            >
-              <KeyRound className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-              aria-label="تبديل المظهر"
-            >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-              aria-label="تسجيل الخروج"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+                aria-label="تبديل المظهر"
+              >
+                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
+                aria-label="تسجيل الخروج"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+          <div className="px-4 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50">
+            <LiveDateTime variant="compact" />
           </div>
         </header>
 

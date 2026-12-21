@@ -55,7 +55,8 @@ function getSupabaseCredentials(): { baseUrl: string; apiKey: string } | null {
     const host = parsed.hostname.toLowerCase();
     // Block cloud metadata and obvious non-Supabase local metadata addresses
     if (host === '169.254.169.254' || host === 'metadata.google.internal') return null;
-    return { baseUrl: parsed.origin + parsed.pathname.replace(/\/+$/, ''), apiKey };
+    const cleanPath = parsed.pathname.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+    return { baseUrl: parsed.origin + cleanPath, apiKey };
   } catch {
     return null;
   }
