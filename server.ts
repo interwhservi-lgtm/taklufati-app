@@ -17,8 +17,8 @@ import {
   constantTimeEqualString,
   createSession,
   createUserRecord,
-  deleteReportFromSupabase,
   getAdminPasscodeOverride,
+  getCloudSyncStatus,
   getScopedWorkspacePayload,
   getSession,
   getState,
@@ -27,6 +27,7 @@ import {
   hydrateFromSupabaseIfConfigured,
   isSupabaseConfigured,
   isValidRole,
+  pushAllStateToSupabase,
   revokeSession,
   revokeUserSessions,
   sanitizeUser,
@@ -119,7 +120,8 @@ function requireAdmin(req: AuthRequest, res: Response, next: NextFunction): void
 
 // ---------- Auth Endpoints ----------
 
-app.get('/api/auth/status', (_req, res) => {
+app.get('/api/auth/status', async (_req, res) => {
+  await hydrateFromSupabaseIfConfigured(false);
   const state = getState();
   const hasOverride = getAdminPasscodeOverride().length > 0;
   res.json({
@@ -129,7 +131,8 @@ app.get('/api/auth/status', (_req, res) => {
   });
 });
 
-app.post('/api/auth/setup', (req, res) => {
+app.post('/api/auth/setup', async (req, res) => {
+  await hydrateFromSupabaseIfConfigured(true);
   if (hasAdminClaimed()) {
     res.status(409).json({ error: 'تم إعداد حساب المدير مسبقاً. يرجى تسجيل الدخول.' });
     return;
@@ -163,17 +166,18 @@ app.post('/api/auth/setup', (req, res) => {
     unitName: 'الإدارة العامة',
   });
   admin.lastLoginAt = new Date().toISOString();
-  commitState();
+  const sync = await commitState({ userToUpsert: admin, syncSettings: true });
   const token = createSession(admin);
 
   res.status(201).json({
     token,
     user: sanitizeUser(admin),
     workspace: getScopedWorkspacePayload(admin.id, admin.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const username = cleanUsername(req.body?.username);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
@@ -181,6 +185,8 @@ app.post('/api/auth/login', (req, res) => {
     res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور.' });
     return;
   }
+
+  await hydrateFromSupabaseIfConfigured(true);
 
   const state = getState();
   const passcodeOverride = getAdminPasscodeOverride();
@@ -202,7 +208,7 @@ app.post('/api/auth/login', (req, res) => {
       return;
     }
     admin.lastLoginAt = new Date().toISOString();
-    commitState();
+    await commitState({ userToUpsert: admin });
     const token = createSession(admin);
     res.json({
       token,
@@ -223,7 +229,7 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   user.lastLoginAt = new Date().toISOString();
-  commitState();
+  await commitState({ userToUpsert: user });
   const token = createSession(user);
 
   res.json({
@@ -238,7 +244,7 @@ app.post('/api/auth/logout', requireAuth, (req: AuthRequest, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/change-password', requireAuth, (req: AuthRequest, res) => {
+app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
@@ -269,14 +275,19 @@ app.post('/api/auth/change-password', requireAuth, (req: AuthRequest, res) => {
   // Revoke all previous sessions and issue a fresh rotated token for the current device
   revokeUserSessions(user.id);
   const newToken = createSession(user);
-  commitState();
+  const sync = await commitState({ userToUpsert: user });
 
-  res.json({ ok: true, token: newToken });
+  res.json({
+    ok: true,
+    token: newToken,
+    syncWarning: sync.ok ? undefined : sync.error,
+  });
 });
 
 // ---------- Workspace & Real-time SSE ----------
 
-app.get('/api/workspace', requireAuth, (req: AuthRequest, res) => {
+app.get('/api/workspace', requireAuth, async (req: AuthRequest, res) => {
+  await hydrateFromSupabaseIfConfigured(false);
   res.json(getScopedWorkspacePayload(req.session!.userId, req.session!.role));
 });
 
@@ -413,20 +424,24 @@ function upsertReportRecord(
   return { report };
 }
 
-app.post('/api/reports', requireAuth, (req: AuthRequest, res) => {
+app.post('/api/reports', requireAuth, async (req: AuthRequest, res) => {
   const result = upsertReportRecord(req.session!, (req.body ?? {}) as Record<string, unknown>);
   if (result.error || !result.report) {
     res.status(400).json({ error: result.error ?? 'تعذّر حفظ التقرير.' });
     return;
   }
-  commitState({ reportToUpsert: result.report, targetOwnerId: result.report.ownerId });
+  const sync = await commitState({
+    reportToUpsert: result.report,
+    targetOwnerId: result.report.ownerId,
+  });
   res.status(201).json({
     report: result.report,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
-app.put('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
+app.put('/api/reports/:id', requireAuth, async (req: AuthRequest, res) => {
   const result = upsertReportRecord(
     req.session!,
     (req.body ?? {}) as Record<string, unknown>,
@@ -437,14 +452,18 @@ app.put('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
     res.status(code).json({ error: result.error ?? 'تعذّر تعديل التقرير.' });
     return;
   }
-  commitState({ reportToUpsert: result.report, targetOwnerId: result.report.ownerId });
+  const sync = await commitState({
+    reportToUpsert: result.report,
+    targetOwnerId: result.report.ownerId,
+  });
   res.json({
     report: result.report,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
-app.delete('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
+app.delete('/api/reports/:id', requireAuth, async (req: AuthRequest, res) => {
   const state = getState();
   const idx = state.reports.findIndex((r) => r.id === req.params.id);
   if (idx === -1) {
@@ -457,18 +476,23 @@ app.delete('/api/reports/:id', requireAuth, (req: AuthRequest, res) => {
     return;
   }
   state.reports.splice(idx, 1);
-  commitState({ targetOwnerId: target.ownerId });
-  void deleteReportFromSupabase(target.id);
+  const sync = await commitState({
+    deletedReportIds: [target.id],
+    targetOwnerId: target.ownerId,
+  });
   res.json({
     ok: true,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
 // Batch sync endpoint for flushing offline-queued reports upon reconnection
-app.post('/api/reports/sync', requireAuth, (req: AuthRequest, res) => {
+app.post('/api/reports/sync', requireAuth, async (req: AuthRequest, res) => {
   const ops = Array.isArray(req.body?.operations) ? req.body.operations : [];
   let syncedCount = 0;
+  const reportsToUpsert: DailyReport[] = [];
+  const deletedReportIds: string[] = [];
 
   for (const op of ops.slice(0, 100)) {
     if (!op || typeof op !== 'object') continue;
@@ -479,7 +503,10 @@ app.post('/api/reports/sync', requireAuth, (req: AuthRequest, res) => {
         op.payload as Record<string, unknown>,
         typeof op.reportId === 'string' ? op.reportId : undefined,
       );
-      if (result.report) syncedCount += 1;
+      if (result.report) {
+        reportsToUpsert.push(result.report);
+        syncedCount += 1;
+      }
     } else if (action === 'delete' && typeof op.reportId === 'string') {
       const state = getState();
       const idx = state.reports.findIndex((r) => r.id === op.reportId);
@@ -487,25 +514,32 @@ app.post('/api/reports/sync', requireAuth, (req: AuthRequest, res) => {
         const target = state.reports[idx];
         if (req.session!.role === 'admin' || target.ownerId === req.session!.userId) {
           state.reports.splice(idx, 1);
-          void deleteReportFromSupabase(target.id);
+          deletedReportIds.push(target.id);
           syncedCount += 1;
         }
       }
     }
   }
 
+  let syncWarning: string | undefined;
   if (syncedCount > 0) {
-    commitState({ targetOwnerId: req.session!.userId });
+    const sync = await commitState({
+      reportsToUpsert,
+      deletedReportIds,
+      targetOwnerId: req.session!.userId,
+    });
+    if (!sync.ok) syncWarning = sync.error;
   }
   res.json({
     syncedCount,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning,
   });
 });
 
 // ---------- Admin-Only User Management ----------
 
-app.post('/api/admin/users', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   const fullName = cleanText(req.body?.fullName, 80);
   const username = cleanUsername(req.body?.username);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -536,14 +570,15 @@ app.post('/api/admin/users', requireAuth, requireAdmin, (req: AuthRequest, res) 
   }
 
   const user = createUserRecord({ fullName, username, password, role, unitName });
-  commitState();
+  const sync = await commitState({ userToUpsert: user });
   res.status(201).json({
     user: sanitizeUser(user),
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
-app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   const state = getState();
   const user = state.users.find((u) => u.id === req.params.id);
   if (!user) {
@@ -600,23 +635,29 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest, 
   }
 
   // Keep owner metadata synchronized in their reports
+  const affectedReports: DailyReport[] = [];
   for (const rep of state.reports) {
     if (rep.ownerId === user.id) {
       rep.ownerName = user.fullName;
       rep.ownerUsername = user.username;
       rep.unitName = user.unitName;
       rep.ownerRole = user.role;
+      affectedReports.push(rep);
     }
   }
 
-  commitState();
+  const sync = await commitState({
+    userToUpsert: user,
+    reportsToUpsert: affectedReports,
+  });
   res.json({
     user: sanitizeUser(user),
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
-app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   const state = getState();
   if (req.params.id === req.session!.userId) {
     res.status(400).json({ error: 'لا يمكنك حذف حسابك النشط.' });
@@ -629,16 +670,17 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req: AuthRequest,
   }
   const [removed] = state.users.splice(idx, 1);
   revokeUserSessions(removed.id);
-  commitState();
+  const sync = await commitState({ deletedUserId: removed.id });
   res.json({
     ok: true,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
   });
 });
 
 // ---------- Admin Settings & Social Links ----------
 
-app.put('/api/admin/settings', requireAuth, requireAdmin, (req: AuthRequest, res) => {
+app.put('/api/admin/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
   const state = getState();
   const appTitle = cleanText(req.body?.appTitle, 120);
   const currency = cleanText(req.body?.currency, 10);
@@ -658,9 +700,30 @@ app.put('/api/admin/settings', requireAuth, requireAdmin, (req: AuthRequest, res
     contactNote: cleanText(social.contactNote, 300) || state.settings.socialLinks.contactNote,
   };
 
-  commitState();
+  const sync = await commitState({ syncSettings: true });
   res.json({
     settings: state.settings,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
+  });
+});
+
+// Admin-only manual Supabase sync & connectivity check (uses server-side secrets only)
+app.post('/api/admin/supabase/sync', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  const result = await pushAllStateToSupabase();
+  if (!result.ok) {
+    res.status(502).json({
+      ok: false,
+      error: result.error ?? 'تعذّرت المزامنة مع Supabase.',
+      cloudSync: getCloudSyncStatus(),
+      workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    pushed: result.pushed,
+    cloudSync: getCloudSyncStatus(),
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
   });
 });
@@ -677,9 +740,36 @@ async function startServer() {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
+
+    // Vite 8 still serves /@vite/client with a fallback WebSocket to port 24678
+    // even when hmr/ws are false in middleware mode; stub out its socket calls
+    // while keeping all real exports (updateStyle, removeStyle, createHotContext, etc.).
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const patched = result.code
+          .replaceAll('await wsTransport.connect(handlers);', 'return;')
+          .replaceAll('await wsTransport.disconnect();', 'return;')
+          .replaceAll('wsTransport.send(data);', 'return;');
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(patched);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');

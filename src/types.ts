@@ -56,10 +56,17 @@ export interface AppSettings {
   socialLinks: SocialLinks;
 }
 
+export interface CloudSyncStatus {
+  configured: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
 export interface WorkspacePayload {
   version: number;
   updatedAt: string;
   cloudProvider: 'supabase' | 'local';
+  cloudSync?: CloudSyncStatus; // Admin-only diagnostics
   settings: AppSettings;
   reports: DailyReport[];
   users: UserPublic[]; // Empty array for non-admin users (admin-only!)

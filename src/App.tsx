@@ -175,11 +175,17 @@ export default function App() {
         body: JSON.stringify({ operations: ops }),
       });
       if (res.ok) {
-        const data = (await res.json()) as { syncedCount?: number; workspace?: WorkspacePayload };
+        const data = (await res.json()) as {
+          syncedCount?: number;
+          workspace?: WorkspacePayload;
+          syncWarning?: string;
+        };
         saveQueue([]);
         setPendingOps([]);
         if (data.workspace) applyWorkspace(data.workspace);
-        if ((data.syncedCount ?? 0) > 0) {
+        if (data.syncWarning) {
+          notify(`تمت المزامنة مع الخادم لكن تعذّر الحفظ في Supabase: ${data.syncWarning}`, 'err');
+        } else if ((data.syncedCount ?? 0) > 0) {
           notify(`تمت مزامنة ${data.syncedCount} تقرير مع الخادم بنجاح.`, 'ok');
         }
       }
@@ -297,13 +303,21 @@ export default function App() {
             body: JSON.stringify(payload),
           },
         );
-        const data = (await res.json()) as { error?: string; workspace?: WorkspacePayload };
+        const data = (await res.json()) as {
+          error?: string;
+          workspace?: WorkspacePayload;
+          syncWarning?: string;
+        };
         if (!res.ok) {
           notify(data.error ?? 'تعذّر حفظ التقرير.', 'err');
           return false;
         }
         if (data.workspace) applyWorkspace(data.workspace);
-        notify(input.reportId ? 'تم تعديل التقرير وحفظه بنجاح.' : 'تم حفظ تقرير اليوم وحساب التكلفة.', 'ok');
+        if (data.syncWarning) {
+          notify(`حُفظ مؤقتاً لكن لم يُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+        } else {
+          notify(input.reportId ? 'تم تعديل التقرير وحفظه بنجاح.' : 'تم حفظ تقرير اليوم وحساب التكلفة.', 'ok');
+        }
         return true;
       } catch {
         notify('تعذّر الاتصال بالخادم، تحقق من الإنترنت.', 'err');
@@ -333,13 +347,21 @@ export default function App() {
 
       try {
         const res = await authFetch(`/api/reports/${report.id}`, { method: 'DELETE' });
-        const data = (await res.json()) as { error?: string; workspace?: WorkspacePayload };
+        const data = (await res.json()) as {
+          error?: string;
+          workspace?: WorkspacePayload;
+          syncWarning?: string;
+        };
         if (!res.ok) {
           notify(data.error ?? 'تعذّر حذف التقرير.', 'err');
           return;
         }
         if (data.workspace) applyWorkspace(data.workspace);
-        notify('تم حذف التقرير بنجاح.', 'ok');
+        if (data.syncWarning) {
+          notify(`حُذف مؤقتاً لكن لم يُحذف من Supabase: ${data.syncWarning}`, 'err');
+        } else {
+          notify('تم حذف التقرير بنجاح.', 'ok');
+        }
       } catch {
         notify('تعذّر الاتصال بالخادم.', 'err');
       }
@@ -370,8 +392,23 @@ export default function App() {
     setToken(null);
     setCurrentUser(null);
     setWorkspace(null);
+    setActiveTab('meals');
+    setReportToEdit(null);
     try {
       localStorage.removeItem(OFFLINE_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+    try {
+      const res = await fetch('/api/auth/status');
+      if (res.ok) {
+        const data = (await res.json()) as { needsSetup?: boolean; appTitle?: string };
+        setAuthStatus({
+          loading: false,
+          needsSetup: Boolean(data.needsSetup),
+          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+        });
+      }
     } catch {
       // ignore
     }
@@ -579,6 +616,7 @@ export default function App() {
               reports={workspace.reports}
               settings={workspace.settings}
               cloudProvider={workspace.cloudProvider}
+              cloudSync={workspace.cloudSync}
               currentUser={currentUser}
               authFetch={authFetch}
               onWorkspaceUpdated={applyWorkspace}

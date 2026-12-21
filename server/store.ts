@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AppSettings,
+  CloudSyncStatus,
   DailyReport,
+  MealEntry,
   UserPublic,
   UserRole,
   WorkspacePayload,
 } from '../src/types.ts';
+import { computeMealEntry } from '../src/types.ts';
 
 export interface StoredUser extends UserPublic {
   passwordHash: string;
@@ -34,19 +37,40 @@ interface ActiveSession {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'reports-store-v2.json');
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const SUPABASE_REFRESH_TTL_MS = 5000;
 
 const sessions = new Map<string, ActiveSession>();
 
-export function isSupabaseConfigured(): boolean {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return false;
+let lastSyncedAt: string | null = null;
+let lastSyncError: string | null = null;
+let lastHydratedAt = 0;
+
+function getSupabaseCredentials(): { baseUrl: string; apiKey: string } | null {
+  const rawUrl = (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+  const apiKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+  if (!rawUrl || !apiKey) return null;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    // Block cloud metadata and obvious non-Supabase local metadata addresses
+    if (host === '169.254.169.254' || host === 'metadata.google.internal') return null;
+    return { baseUrl: parsed.origin + parsed.pathname.replace(/\/+$/, ''), apiKey };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isSupabaseConfigured(): boolean {
+  return getSupabaseCredentials() !== null;
+}
+
+export function getCloudSyncStatus(): CloudSyncStatus {
+  return {
+    configured: isSupabaseConfigured(),
+    lastSyncedAt,
+    lastError: lastSyncError,
+  };
 }
 
 export function getAdminPasscodeOverride(): string {
@@ -152,6 +176,23 @@ function buildInitialState(): StoredState {
   };
 }
 
+function normalizeSettings(raw?: Partial<AppSettings> | null): AppSettings {
+  const s = raw?.socialLinks;
+  return {
+    appTitle: raw?.appTitle && !raw.appTitle.startsWith('زاد') ? raw.appTitle : DEFAULT_APP_TITLE,
+    currency: raw?.currency?.trim() || 'د.ج',
+    socialLinks: {
+      facebook: s?.facebook || DEFAULT_SOCIAL_LINKS.facebook,
+      instagram: s?.instagram || DEFAULT_SOCIAL_LINKS.instagram,
+      youtube: s?.youtube || DEFAULT_SOCIAL_LINKS.youtube,
+      tiktok: s?.tiktok || DEFAULT_SOCIAL_LINKS.tiktok,
+      telegram: s?.telegram || DEFAULT_SOCIAL_LINKS.telegram,
+      whatsapp: s?.whatsapp ?? '',
+      contactNote: s?.contactNote || DEFAULT_SOCIAL_LINKS.contactNote,
+    },
+  };
+}
+
 function loadStateFromDisk(): StoredState {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -159,21 +200,7 @@ function loadStateFromDisk(): StoredState {
       const raw = fs.readFileSync(STORE_FILE, 'utf8');
       const parsed = JSON.parse(raw) as StoredState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.reports)) {
-        if (parsed.settings) {
-          if (!parsed.settings.appTitle || parsed.settings.appTitle.startsWith('زاد')) {
-            parsed.settings.appTitle = DEFAULT_APP_TITLE;
-          }
-          const s = parsed.settings.socialLinks;
-          if (s) {
-            if (!s.facebook) s.facebook = DEFAULT_SOCIAL_LINKS.facebook;
-            if (!s.instagram) s.instagram = DEFAULT_SOCIAL_LINKS.instagram;
-            if (!s.youtube) s.youtube = DEFAULT_SOCIAL_LINKS.youtube;
-            if (!s.tiktok) s.tiktok = DEFAULT_SOCIAL_LINKS.tiktok;
-            if (!s.telegram) s.telegram = DEFAULT_SOCIAL_LINKS.telegram;
-          } else {
-            parsed.settings.socialLinks = { ...DEFAULT_SOCIAL_LINKS };
-          }
-        }
+        parsed.settings = normalizeSettings(parsed.settings);
         return parsed;
       }
     }
@@ -198,104 +225,434 @@ function writeStateToDisk(nextState: StoredState): void {
 
 let state: StoredState = loadStateFromDisk();
 
-async function pushToSupabaseIfConfigured(currentState: StoredState, singleReport?: DailyReport): Promise<void> {
-  if (!isSupabaseConfigured()) return;
-  const baseUrl = process.env.SUPABASE_URL!.replace(/\/+$/, '');
-  const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  try {
-    const stateEndpoint = new URL(`${baseUrl}/rest/v1/zaad_workspace_state`);
-    await fetch(stateEndpoint.toString(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: apiKey,
-        Authorization: `Bearer ${apiKey}`,
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      },
-      body: JSON.stringify({
-        id: 'meals_v2',
-        version: currentState.version,
-        payload: currentState,
-        updated_at: currentState.updatedAt,
-      }),
-    });
+// ---------- Supabase REST Helpers ----------
 
-    if (singleReport) {
-      const reportEndpoint = new URL(`${baseUrl}/rest/v1/meal_reports`);
-      await fetch(reportEndpoint.toString(), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: apiKey,
-          Authorization: `Bearer ${apiKey}`,
-          Prefer: 'resolution=merge-duplicates,return=minimal',
-        },
-        body: JSON.stringify({
-          id: singleReport.id,
-          owner_id: singleReport.ownerId,
-          owner_name: singleReport.ownerName,
-          owner_username: singleReport.ownerUsername,
-          owner_role: singleReport.ownerRole,
-          unit_name: singleReport.unitName,
-          report_date: singleReport.date,
-          breakfast: singleReport.breakfast,
-          lunch: singleReport.lunch,
-          dinner: singleReport.dinner,
-          total_cooked: singleReport.totalCooked,
-          total_served: singleReport.totalServed,
-          total_students: singleReport.totalStudents,
-          total_amount: singleReport.totalAmount,
-          avg_cost_per_student: singleReport.avgCostPerStudent,
-          notes: singleReport.notes,
-          created_at: singleReport.createdAt,
-          updated_at: singleReport.updatedAt,
-        }),
-      });
-    }
-  } catch (err) {
-    console.error('Supabase sync push failed (local store intact):', err);
+function formatSupabaseError(status: number, bodyText: string, table: string): string {
+  const lower = bodyText.toLowerCase();
+  if (status === 401 || status === 403 || lower.includes('invalid api key') || lower.includes('jwt')) {
+    return 'مفتاح SUPABASE_SERVICE_ROLE_KEY غير صالح أو مرفوض من Supabase.';
   }
+  if (
+    status === 404 ||
+    lower.includes('pgrst205') ||
+    lower.includes('42p01') ||
+    lower.includes('could not find the table') ||
+    lower.includes('does not exist')
+  ) {
+    return `الجدول ${table} غير موجود في Supabase. نفّذ محتوى الملف supabase/schema.sql داخل SQL Editor.`;
+  }
+  if (lower.includes('23505') || lower.includes('duplicate key')) {
+    return 'يوجد سجل مكرر بنفس المعرف أو اسم المستخدم في Supabase.';
+  }
+  return `تعذّرت المزامنة مع جدول ${table} في Supabase (رمز ${status}).`;
 }
 
-export async function deleteReportFromSupabase(reportId: string): Promise<void> {
-  if (!isSupabaseConfigured()) return;
-  const baseUrl = process.env.SUPABASE_URL!.replace(/\/+$/, '');
-  const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+async function supabaseRequest(
+  pathAndQuery: string,
+  table: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const creds = getSupabaseCredentials();
+  if (!creds) {
+    throw new Error('لم يتم ضبط SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار.');
+  }
+
+  const endpoint = new URL(`${creds.baseUrl}/rest/v1/${pathAndQuery}`);
+  const headers = new Headers(init.headers);
+  headers.set('apikey', creds.apiKey);
+  headers.set('Authorization', `Bearer ${creds.apiKey}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(endpoint.toString(), { ...init, headers });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const friendly = formatSupabaseError(res.status, errText, table);
+    console.error(`Supabase REST error [${table}] HTTP ${res.status}:`, errText.slice(0, 400));
+    throw new Error(friendly);
+  }
+  return res;
+}
+
+function toUserRow(u: StoredUser) {
+  return {
+    id: u.id,
+    full_name: u.fullName,
+    username: u.username,
+    role: u.role,
+    unit_name: u.unitName,
+    password_hash: u.passwordHash,
+    password_salt: u.passwordSalt,
+    active: u.active,
+    created_at: u.createdAt,
+    last_login_at: u.lastLoginAt,
+  };
+}
+
+function fromUserRow(row: Record<string, unknown>): StoredUser | null {
+  const id = typeof row.id === 'string' ? row.id : '';
+  const username = typeof row.username === 'string' ? row.username.trim().toLowerCase() : '';
+  const role = row.role;
+  const passwordHash = typeof row.password_hash === 'string' ? row.password_hash : '';
+  const passwordSalt = typeof row.password_salt === 'string' ? row.password_salt : '';
+  if (!id || !username || !isValidRole(role) || !passwordHash || !passwordSalt) return null;
+  return {
+    id,
+    fullName: typeof row.full_name === 'string' ? row.full_name : username,
+    username,
+    role,
+    unitName: typeof row.unit_name === 'string' ? row.unit_name : 'الوحدة الرئيسية',
+    active: row.active !== false,
+    createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+    lastLoginAt: typeof row.last_login_at === 'string' ? row.last_login_at : null,
+    passwordHash,
+    passwordSalt,
+  };
+}
+
+function toReportRow(r: DailyReport) {
+  return {
+    id: r.id,
+    owner_id: r.ownerId,
+    owner_name: r.ownerName,
+    owner_username: r.ownerUsername,
+    owner_role: r.ownerRole,
+    unit_name: r.unitName,
+    report_date: r.date,
+    breakfast: r.breakfast,
+    lunch: r.lunch,
+    dinner: r.dinner,
+    total_cooked: Math.round(r.totalCooked),
+    total_served: Math.round(r.totalServed),
+    total_students: Math.round(r.totalStudents),
+    total_amount: Math.round(r.totalAmount * 100) / 100,
+    avg_cost_per_student: Math.round(r.avgCostPerStudent * 100) / 100,
+    notes: r.notes,
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+function parseMealJson(raw: unknown): MealEntry {
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return computeMealEntry({
+    cookedMeals: Number(obj.cookedMeals ?? 0),
+    servedMeals: Number(obj.servedMeals ?? 0),
+    studentCount: Number(obj.studentCount ?? 0),
+    amount: Number(obj.amount ?? 0),
+  });
+}
+
+function fromReportRow(row: Record<string, unknown>): DailyReport | null {
+  const id = typeof row.id === 'string' ? row.id : '';
+  const ownerId = typeof row.owner_id === 'string' ? row.owner_id : '';
+  const ownerRole = row.owner_role;
+  const reportDate = typeof row.report_date === 'string' ? row.report_date.slice(0, 10) : '';
+  if (!id || !ownerId || !isValidRole(ownerRole) || !reportDate) return null;
+  return {
+    id,
+    ownerId,
+    ownerName: typeof row.owner_name === 'string' ? row.owner_name : '',
+    ownerUsername: typeof row.owner_username === 'string' ? row.owner_username : '',
+    ownerRole,
+    unitName: typeof row.unit_name === 'string' ? row.unit_name : 'الوحدة الرئيسية',
+    date: reportDate,
+    breakfast: parseMealJson(row.breakfast),
+    lunch: parseMealJson(row.lunch),
+    dinner: parseMealJson(row.dinner),
+    totalCooked: Math.round(Number(row.total_cooked ?? 0)),
+    totalServed: Math.round(Number(row.total_served ?? 0)),
+    totalStudents: Math.round(Number(row.total_students ?? 0)),
+    totalAmount: Math.round(Number(row.total_amount ?? 0) * 100) / 100,
+    avgCostPerStudent: Math.round(Number(row.avg_cost_per_student ?? 0) * 100) / 100,
+    notes: typeof row.notes === 'string' ? row.notes : '',
+    createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
+  };
+}
+
+function toSettingsRow(settings: AppSettings, updatedAt: string) {
+  return {
+    id: 'default',
+    app_title: settings.appTitle,
+    currency: settings.currency,
+    social_links: settings.socialLinks,
+    updated_at: updatedAt,
+  };
+}
+
+async function upsertUsersToSupabase(users: StoredUser[]): Promise<void> {
+  if (users.length === 0) return;
+  await supabaseRequest('app_users?on_conflict=id', 'app_users', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(users.map(toUserRow)),
+  });
+}
+
+async function upsertReportsToSupabase(reports: DailyReport[]): Promise<void> {
+  if (reports.length === 0) return;
+  await supabaseRequest('meal_reports?on_conflict=id', 'meal_reports', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(reports.map(toReportRow)),
+  });
+}
+
+async function upsertSettingsToSupabase(settings: AppSettings, updatedAt: string): Promise<void> {
+  await supabaseRequest('app_settings?on_conflict=id', 'app_settings', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify(toSettingsRow(settings, updatedAt)),
+  });
+}
+
+async function upsertSnapshotToSupabase(currentState: StoredState): Promise<void> {
+  await supabaseRequest('zaad_workspace_state?on_conflict=id', 'zaad_workspace_state', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      id: 'meals_v2',
+      version: currentState.version,
+      payload: currentState,
+      updated_at: currentState.updatedAt,
+    }),
+  });
+}
+
+export async function deleteReportFromSupabase(reportId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: true };
   try {
-    const endpoint = new URL(`${baseUrl}/rest/v1/meal_reports?id=eq.${encodeURIComponent(reportId)}`);
-    await fetch(endpoint.toString(), {
+    await supabaseRequest(`meal_reports?id=eq.${encodeURIComponent(reportId)}`, 'meal_reports', {
       method: 'DELETE',
-      headers: {
-        apikey: apiKey,
-        Authorization: `Bearer ${apiKey}`,
-      },
     });
+    lastSyncedAt = new Date().toISOString();
+    lastSyncError = null;
+    return { ok: true };
   } catch (err) {
-    console.error('Supabase report delete failed:', err);
+    const msg = err instanceof Error ? err.message : 'تعذّر حذف التقرير من Supabase.';
+    lastSyncError = msg;
+    return { ok: false, error: msg };
   }
 }
 
-export async function hydrateFromSupabaseIfConfigured(): Promise<void> {
-  if (!isSupabaseConfigured()) return;
-  const baseUrl = process.env.SUPABASE_URL!.replace(/\/+$/, '');
-  const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+export async function deleteUserFromSupabase(userId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: true };
   try {
-    const endpoint = new URL(`${baseUrl}/rest/v1/zaad_workspace_state?id=eq.meals_v2&select=payload,version`);
-    const res = await fetch(endpoint.toString(), {
-      headers: {
-        apikey: apiKey,
-        Authorization: `Bearer ${apiKey}`,
-      },
+    await supabaseRequest(`app_users?id=eq.${encodeURIComponent(userId)}`, 'app_users', {
+      method: 'DELETE',
     });
-    if (!res.ok) return;
-    const rows = (await res.json()) as Array<{ payload?: StoredState; version?: number }>;
-    const remote = rows[0]?.payload;
-    if (remote && typeof rows[0]?.version === 'number' && rows[0].version >= state.version) {
-      state = remote;
+    lastSyncedAt = new Date().toISOString();
+    lastSyncError = null;
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'تعذّر حذف المستخدم من Supabase.';
+    lastSyncError = msg;
+    return { ok: false, error: msg };
+  }
+}
+
+export interface CommitOptions {
+  reportToUpsert?: DailyReport;
+  reportsToUpsert?: DailyReport[];
+  userToUpsert?: StoredUser;
+  usersToUpsert?: StoredUser[];
+  deletedReportIds?: string[];
+  deletedUserId?: string;
+  syncSettings?: boolean;
+  targetOwnerId?: string;
+}
+
+async function pushChangesToSupabase(
+  currentState: StoredState,
+  options?: CommitOptions,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured()) return { ok: true };
+  try {
+    const tasks: Array<Promise<unknown>> = [];
+
+    const usersBatch = [
+      ...(options?.userToUpsert ? [options.userToUpsert] : []),
+      ...(options?.usersToUpsert ?? []),
+    ];
+    if (usersBatch.length > 0) {
+      tasks.push(upsertUsersToSupabase(usersBatch));
+    }
+
+    const reportsBatch = [
+      ...(options?.reportToUpsert ? [options.reportToUpsert] : []),
+      ...(options?.reportsToUpsert ?? []),
+    ];
+    if (reportsBatch.length > 0) {
+      tasks.push(upsertReportsToSupabase(reportsBatch));
+    }
+
+    if (options?.syncSettings) {
+      tasks.push(upsertSettingsToSupabase(currentState.settings, currentState.updatedAt));
+    }
+
+    if (options?.deletedReportIds) {
+      for (const id of options.deletedReportIds) {
+        tasks.push(
+          supabaseRequest(`meal_reports?id=eq.${encodeURIComponent(id)}`, 'meal_reports', {
+            method: 'DELETE',
+          }),
+        );
+      }
+    }
+
+    if (options?.deletedUserId) {
+      tasks.push(
+        supabaseRequest(`app_users?id=eq.${encodeURIComponent(options.deletedUserId)}`, 'app_users', {
+          method: 'DELETE',
+        }),
+      );
+    }
+
+    tasks.push(upsertSnapshotToSupabase(currentState));
+
+    await Promise.all(tasks);
+    lastSyncedAt = new Date().toISOString();
+    lastSyncError = null;
+    lastHydratedAt = Date.now();
+    return { ok: true };
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'تعذّر حفظ التغييرات في Supabase.';
+    lastSyncError = message;
+    return { ok: false, error: message };
+  }
+}
+
+export async function pushAllStateToSupabase(): Promise<{
+  ok: boolean;
+  error?: string;
+  pushed: { users: number; reports: number };
+}> {
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      error: 'لم يتم ضبط SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار بعد.',
+      pushed: { users: 0, reports: 0 },
+    };
+  }
+  try {
+    await upsertSettingsToSupabase(state.settings, state.updatedAt);
+    await upsertUsersToSupabase(state.users);
+    await upsertReportsToSupabase(state.reports);
+    await upsertSnapshotToSupabase(state);
+    lastSyncedAt = new Date().toISOString();
+    lastSyncError = null;
+    lastHydratedAt = Date.now();
+    return {
+      ok: true,
+      pushed: { users: state.users.length, reports: state.reports.length },
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'تعذّرت مزامنة البيانات مع Supabase.';
+    lastSyncError = msg;
+    return {
+      ok: false,
+      error: msg,
+      pushed: { users: 0, reports: 0 },
+    };
+  }
+}
+
+/**
+ * Hydrates in-memory + disk state from Supabase relational tables first
+ * (`app_users`, `meal_reports`, `app_settings`), falling back to `zaad_workspace_state`
+ * when relational rows are not yet populated.
+ */
+export async function hydrateFromSupabaseIfConfigured(force = true): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  if (!force && Date.now() - lastHydratedAt < SUPABASE_REFRESH_TTL_MS) return;
+
+  try {
+    const [usersRes, reportsRes, settingsRes, snapRes] = await Promise.all([
+      supabaseRequest('app_users?select=*&order=created_at.asc', 'app_users'),
+      supabaseRequest('meal_reports?select=*&order=report_date.desc,updated_at.desc', 'meal_reports'),
+      supabaseRequest('app_settings?id=eq.default&select=*', 'app_settings'),
+      supabaseRequest('zaad_workspace_state?id=eq.meals_v2&select=payload,version,updated_at', 'zaad_workspace_state'),
+    ]);
+
+    const userRows = (await usersRes.json()) as Array<Record<string, unknown>>;
+    const reportRows = (await reportsRes.json()) as Array<Record<string, unknown>>;
+    const settingsRows = (await settingsRes.json()) as Array<Record<string, unknown>>;
+    const snapRows = (await snapRes.json()) as Array<{
+      payload?: StoredState;
+      version?: number;
+      updated_at?: string;
+    }>;
+
+    const remoteUsers = userRows.map(fromUserRow).filter((u): u is StoredUser => u !== null);
+    const remoteReports = reportRows.map(fromReportRow).filter((r): r is DailyReport => r !== null);
+    const remoteSettingsRow = settingsRows[0];
+    const snapPayload = snapRows[0]?.payload;
+    const snapVersion = typeof snapRows[0]?.version === 'number' ? snapRows[0].version : 0;
+
+    let changed = false;
+
+    if (remoteUsers.length > 0) {
+      state.users = remoteUsers;
+      changed = true;
+    } else if (snapPayload && Array.isArray(snapPayload.users) && snapPayload.users.length > 0) {
+      state.users = snapPayload.users;
+      changed = true;
+      // Backfill relational app_users table automatically if snapshot already had users
+      void upsertUsersToSupabase(state.users).catch(() => {});
+    }
+
+    if (remoteReports.length > 0) {
+      state.reports = remoteReports;
+      changed = true;
+    } else if (
+      reportRows.length === 0 &&
+      snapPayload &&
+      Array.isArray(snapPayload.reports) &&
+      snapPayload.reports.length > 0
+    ) {
+      state.reports = snapPayload.reports;
+      changed = true;
+      void upsertReportsToSupabase(state.reports).catch(() => {});
+    } else if (remoteUsers.length > 0 && reportRows.length === 0 && snapVersion >= state.version) {
+      // Relational DB explicitly has users and zero reports
+      state.reports = [];
+      changed = true;
+    }
+
+    if (remoteSettingsRow) {
+      state.settings = normalizeSettings({
+        appTitle: typeof remoteSettingsRow.app_title === 'string' ? remoteSettingsRow.app_title : undefined,
+        currency: typeof remoteSettingsRow.currency === 'string' ? remoteSettingsRow.currency : undefined,
+        socialLinks: (remoteSettingsRow.social_links && typeof remoteSettingsRow.social_links === 'object'
+          ? remoteSettingsRow.social_links
+          : undefined) as AppSettings['socialLinks'] | undefined,
+      });
+      changed = true;
+    } else if (snapPayload?.settings) {
+      state.settings = normalizeSettings(snapPayload.settings);
+      changed = true;
+    }
+
+    if (snapVersion > state.version) {
+      state.version = snapVersion;
+      if (snapRows[0]?.updated_at) state.updatedAt = snapRows[0].updated_at;
+    }
+
+    if (changed) {
       writeStateToDisk(state);
     }
+
+    lastHydratedAt = Date.now();
+    lastSyncedAt = new Date().toISOString();
+    lastSyncError = null;
   } catch (err) {
-    console.error('Supabase hydration skipped:', err);
+    const msg = err instanceof Error ? err.message : 'تعذّرت قراءة البيانات من Supabase.';
+    lastSyncError = msg;
+    lastHydratedAt = Date.now();
+    console.error('Supabase hydration failed:', msg);
   }
 }
 
@@ -318,7 +675,7 @@ export function sanitizeUser(u: StoredUser): UserPublic {
 
 /**
  * Strict data isolation:
- * - Admin receives ALL users and ALL reports.
+ * - Admin receives ALL users, ALL reports, and Supabase sync status.
  * - Non-admin (storekeeper / head) receives ONLY their own reports and NO user list.
  */
 export function getScopedWorkspacePayload(userId: string, role: UserRole): WorkspacePayload {
@@ -331,6 +688,7 @@ export function getScopedWorkspacePayload(userId: string, role: UserRole): Works
     version: state.version,
     updatedAt: state.updatedAt,
     cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
+    ...(isAdmin ? { cloudSync: getCloudSyncStatus() } : {}),
     settings: state.settings,
     reports: [...reports].sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)),
     users,
@@ -350,11 +708,15 @@ export function subscribeChanges(fn: BroadcastListener): () => void {
   return () => listeners.delete(fn);
 }
 
-export function commitState(options?: { reportToUpsert?: DailyReport; targetOwnerId?: string }): void {
+export async function commitState(
+  options?: CommitOptions,
+): Promise<{ ok: boolean; error?: string }> {
   state.version += 1;
   state.updatedAt = new Date().toISOString();
   writeStateToDisk(state);
-  void pushToSupabaseIfConfigured(state, options?.reportToUpsert);
+
+  const syncResult = await pushChangesToSupabase(state, options);
+
   for (const listener of listeners) {
     listener({
       version: state.version,
@@ -362,6 +724,8 @@ export function commitState(options?: { reportToUpsert?: DailyReport; targetOwne
       targetOwnerId: options?.targetOwnerId,
     });
   }
+
+  return syncResult;
 }
 
 export function createUserRecord(input: {

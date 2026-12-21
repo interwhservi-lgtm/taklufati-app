@@ -10,7 +10,7 @@ interface AuthScreenProps {
   onAuthenticated: (token: string, user: UserPublic, workspace: WorkspacePayload) => void;
 }
 
-const HERO_IMAGE = '/src/assets/images/food_pantry_hero_1797731890597.jpg';
+const HERO_IMAGE = '/src/assets/images/modern_restaurant_hero_1797892395138.jpg';
 
 export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreenProps) {
   const [mode, setMode] = useState<'setup' | 'login'>(needsSetup ? 'setup' : 'login');
@@ -236,7 +236,7 @@ export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreen
         {!imgFailed ? (
           <img
             src={HERO_IMAGE}
-            alt="تنظيم الوجبات اليومية"
+            alt="قاعة مطعم حديثة ومرتبة"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="h-full w-full object-cover"
@@ -246,18 +246,13 @@ export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreen
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
         <div className="absolute bottom-0 inset-x-0 p-12 text-white">
-          <p className="text-xs font-medium text-teal-300">الفطور · الغداء · العشاء</p>
-          <h2 className="mt-2 font-display text-3xl font-bold leading-snug max-w-lg text-balance">
+          <h2 className="font-display text-3xl font-bold leading-snug max-w-lg text-balance">
             حساب دقيق لتكلفة الوجبات المقدمة ونصيب الطالب الواحد مع تقارير يومية وشهرية وسنوية
           </h2>
-          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-3 gap-6 max-w-lg text-xs">
+          <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-2 gap-6 max-w-lg text-xs">
             <div>
               <p className="text-white/60">خصوصية كاملة</p>
               <p className="mt-1 font-semibold text-white">حساب مستقل لكل موظف</p>
-            </div>
-            <div>
-              <p className="text-white/60">حساب تلقائي</p>
-              <p className="mt-1 font-semibold text-white">المبلغ ÷ عدد الطلبة</p>
             </div>
             <div>
               <p className="text-white/60">مزامنة ذكية</p>

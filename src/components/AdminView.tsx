@@ -1,20 +1,23 @@
 import React, { useMemo, useState } from 'react';
-import { Cloud, Edit3, KeyRound, Trash2, UserPlus, X } from 'lucide-react';
+import { Cloud, Download, Edit3, KeyRound, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   type AppSettings,
+  type CloudSyncStatus,
   type DailyReport,
   type UserPublic,
   type UserRole,
 } from '../types.ts';
 import { formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
+import { BrandLogo } from './BrandLogo.tsx';
 
 interface AdminViewProps {
   users: UserPublic[];
   reports: DailyReport[];
   settings: AppSettings;
   cloudProvider: 'supabase' | 'local';
+  cloudSync?: CloudSyncStatus;
   currentUser: UserPublic;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
   onWorkspaceUpdated: (data: unknown) => void;
@@ -30,6 +33,7 @@ export function AdminView({
   reports,
   settings,
   cloudProvider,
+  cloudSync,
   currentUser,
   authFetch,
   onWorkspaceUpdated,
@@ -55,6 +59,7 @@ export function AdminView({
   const [currency, setCurrency] = useState(settings.currency);
   const [social, setSocial] = useState({ ...settings.socialLinks });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [syncingSupabase, setSyncingSupabase] = useState(false);
 
   const filteredReports = useMemo(() => {
     if (userFilter === 'all') return reports;
@@ -100,14 +105,22 @@ export function AdminView({
             method: 'POST',
             body: JSON.stringify({ fullName, username, password, role, unitName }),
           });
-      const data = (await res.json()) as { error?: string; workspace?: unknown };
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
       if (!res.ok) {
         onNotify(data.error ?? 'تعذّر حفظ بيانات المستخدم.', 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       setUserModalOpen(false);
-      onNotify(editingUser ? 'تم تحديث بيانات المستخدم بنجاح.' : 'تم إنشاء حساب المستخدم بنجاح.', 'ok');
+      if (data.syncWarning) {
+        onNotify(`حُفظ الحساب محلياً لكن لم يُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify(editingUser ? 'تم تحديث بيانات المستخدم بنجاح.' : 'تم إنشاء حساب المستخدم بنجاح.', 'ok');
+      }
     } catch {
       onNotify('تعذّر الاتصال بالخادم.', 'err');
     } finally {
@@ -121,13 +134,21 @@ export function AdminView({
         method: 'PATCH',
         body: JSON.stringify({ active: !u.active }),
       });
-      const data = (await res.json()) as { error?: string; workspace?: unknown };
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
       if (!res.ok) {
         onNotify(data.error ?? 'تعذّر تحديث الحالة.', 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
-      onNotify(u.active ? 'تم إيقاف الحساب.' : 'تم تفعيل الحساب.', 'ok');
+      if (data.syncWarning) {
+        onNotify(`تحديث الحالة لم يُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify(u.active ? 'تم إيقاف الحساب.' : 'تم تفعيل الحساب.', 'ok');
+      }
     } catch {
       onNotify('تعذّر الاتصال بالخادم.', 'err');
     }
@@ -136,13 +157,21 @@ export function AdminView({
   const handleDeleteUser = async (u: UserPublic) => {
     try {
       const res = await authFetch(`/api/admin/users/${u.id}`, { method: 'DELETE' });
-      const data = (await res.json()) as { error?: string; workspace?: unknown };
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
       if (!res.ok) {
         onNotify(data.error ?? 'تعذّر حذف المستخدم.', 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
-      onNotify(`تم حذف حساب "${u.fullName}".`, 'ok');
+      if (data.syncWarning) {
+        onNotify(`حُذف محلياً لكن تعذّر الحذف من Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify(`تم حذف حساب "${u.fullName}".`, 'ok');
+      }
     } catch {
       onNotify('تعذّر الاتصال بالخادم.', 'err');
     }
@@ -156,17 +185,51 @@ export function AdminView({
         method: 'PUT',
         body: JSON.stringify({ appTitle, currency, socialLinks: social }),
       });
-      const data = (await res.json()) as { error?: string; workspace?: unknown };
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
       if (!res.ok) {
         onNotify(data.error ?? 'تعذّر حفظ الإعدادات.', 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
-      onNotify('تم حفظ الإعدادات وروابط التواصل.', 'ok');
+      if (data.syncWarning) {
+        onNotify(`حُفظت الإعدادات محلياً لكن لم تُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify('تم حفظ الإعدادات وروابط التواصل.', 'ok');
+      }
     } catch {
       onNotify('تعذّر الاتصال بالخادم.', 'err');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSyncSupabaseNow = async () => {
+    setSyncingSupabase(true);
+    try {
+      const res = await authFetch('/api/admin/supabase/sync', { method: 'POST' });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        pushed?: { users: number; reports: number };
+        workspace?: unknown;
+      };
+      if (data.workspace) onWorkspaceUpdated(data.workspace);
+      if (!res.ok || !data.ok) {
+        onNotify(data.error ?? 'تعذّرت المزامنة مع Supabase.', 'err');
+        return;
+      }
+      onNotify(
+        `تمت المزامنة مع Supabase بنجاح (${data.pushed?.users ?? 0} مستخدم، ${data.pushed?.reports ?? 0} تقرير).`,
+        'ok',
+      );
+    } catch {
+      onNotify('تعذّر الاتصال بالخادم.', 'err');
+    } finally {
+      setSyncingSupabase(false);
     }
   };
 
@@ -536,18 +599,88 @@ export function AdminView({
             </div>
           </form>
 
-          <div className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 h-fit">
-            <div className="flex items-center gap-2">
-              <Cloud className="h-5 w-5 text-teal-700 dark:text-teal-400" />
-              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                المزامنة مع Supabase
-              </h2>
+          <div className="lg:col-span-4 space-y-4 h-fit">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <BrandLogo size={56} />
+                <div>
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                    شعار التطبيق
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    تحميل الشعار الرسمي لتطبيق تكلفتي
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2">
+                <a
+                  href="/pwa-512x512.png"
+                  download="taklufati-logo.png"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 transition-colors min-h-[42px]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>تحميل بصيغة PNG (512×512)</span>
+                </a>
+                <a
+                  href="/icon.svg"
+                  download="taklufati-logo.svg"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[42px]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>تحميل بصيغة SVG (جودة لا محدودة)</span>
+                </a>
+              </div>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              {cloudProvider === 'supabase'
-                ? 'التطبيق مرتبط حالياً بقاعدة Supabase السحابية. جميع التقارير الجديدة وتقارير عدم الاتصال تُرفع تلقائياً فور توفر الإنترنت.'
-                : 'يتم حفظ التقارير محلياً وعلى الخادم مع قائمة انتظار ذكية عند انقطاع الإنترنت تُرفع فور عودة الاتصال. لتفعيل الربط السحابي المباشر مع Supabase، أضف متغيرَي SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار ثم نفّذ الملف supabase/schema.sql في لوحة Supabase.'}
-            </p>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cloud className="h-5 w-5 text-teal-700 dark:text-teal-400" />
+                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                    المزامنة مع Supabase
+                  </h2>
+                </div>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                    cloudProvider === 'supabase' && !cloudSync?.lastError
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                  }`}
+                >
+                  {cloudProvider === 'supabase'
+                    ? cloudSync?.lastError
+                      ? 'خطأ في المزامنة'
+                      : 'متصل'
+                    : 'غير مرتبط'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                {cloudProvider === 'supabase'
+                  ? 'التطبيق مهيأ للاتصال بقاعدة Supabase السحابية لحفظ المستخدمين (app_users)، التقارير (meal_reports)، والإعدادات (app_settings) بشكل دائم.'
+                  : 'المفاتيح غير مضافة حالياً، لذا تُحفظ البيانات مؤقتاً فقط وقد تضيع عند إعادة تشغيل الخادم. أضف SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار (Secrets) ثم نفّذ الملف supabase/schema.sql داخل SQL Editor في Supabase.'}
+              </p>
+              {cloudSync?.lastSyncedAt && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  آخر مزامنة ناجحة: {formatDateTimeArabic(cloudSync.lastSyncedAt)}
+                </p>
+              )}
+              {cloudSync?.lastError && (
+                <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-[11px] font-medium text-red-700 dark:text-red-300">
+                  {cloudSync.lastError}
+                </div>
+              )}
+              {cloudProvider === 'supabase' && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncSupabaseNow()}
+                  disabled={syncingSupabase}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700/30 bg-teal-50 dark:bg-teal-950/40 px-4 py-2.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-60 min-h-[40px]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingSupabase ? 'animate-spin' : ''}`} />
+                  <span>{syncingSupabase ? 'جارٍ المزامنة...' : 'فحص ومزامنة جميع البيانات الآن'}</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
