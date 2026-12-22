@@ -110,11 +110,36 @@
   }
 }
 
+#taklufati-print-root {
+  display: none;
+}
+
+@page {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
 @media print {
   .no-print {
     display: none !important;
   }
-  body {
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body.has-print-sheet > #root {
+    display: none !important;
+  }
+  #taklufati-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
     background: #ffffff !important;
     color: #0f172a !important;
   }
@@ -124,6 +149,7 @@
   }
   .print-break-inside-avoid {
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

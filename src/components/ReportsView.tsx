@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Download, FileText, Printer } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Download, FileText, Printer, X } from 'lucide-react';
 import { ROLE_LABELS, type DailyReport, type UserPublic } from '../types.ts';
 import { downloadCSV, formatDateArabic, formatMoney, formatMonthArabic } from '../lib/format.ts';
 import {
@@ -8,7 +9,7 @@ import {
   printReportDocument,
   type PrintReportInput,
 } from '../lib/printReport.ts';
-import { BrandLogo } from './BrandLogo.tsx';
+import { PrintableReportSheet } from './PrintableReportSheet.tsx';
 
 interface ReportsViewProps {
   reports: DailyReport[];
@@ -282,37 +283,44 @@ export function ReportsView({
         : null,
   });
 
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    document.body.classList.add('has-print-sheet');
+    const onBeforePrint = () => setPrintedAt(new Date());
+    window.addEventListener('beforeprint', onBeforePrint);
+    return () => {
+      document.body.classList.remove('has-print-sheet');
+      window.removeEventListener('beforeprint', onBeforePrint);
+    };
+  }, []);
+
+  const printPayload = buildPrintPayload();
+
   const handlePrint = () => {
-    const result = printReportDocument(buildPrintPayload());
+    setPrintedAt(new Date());
+    setShowPrintPreview(true);
+    const result = printReportDocument(printPayload);
     if (result === 'downloaded') {
       onNotify('تم تنزيل نسخة جاهزة للطباعة (HTML) بشعار التطبيق والتاريخ والوقت.', 'ok');
     }
   };
 
   const handleDownloadPrintable = () => {
-    const payload = buildPrintPayload();
-    downloadPrintableHtml(buildPrintableReportHtml(payload), `taklufati-${tab}-report`);
+    downloadPrintableHtml(buildPrintableReportHtml(printPayload), `taklufati-${tab}-report`);
     onNotify('تم حفظ نسخة التقرير الجاهزة للطباعة مع الشعار والتاريخ والوقت.', 'ok');
   };
 
-  const nowPrintStamp = new Date();
-
   return (
     <div className="space-y-6">
-      {/* Visible only on native Ctrl+P print */}
-      <div className="hidden print:flex items-center justify-between border-b-2 border-teal-700 pb-4 mb-4">
-        <div className="flex items-center gap-3">
-          <BrandLogo size={44} animate={false} />
-          <div>
-            <p className="font-display text-lg font-bold text-slate-900">{appTitle}</p>
-            <p className="text-xs text-slate-600">{periodTitle} — {activeOwnerLabel}</p>
-          </div>
-        </div>
-        <div className="text-left text-xs text-slate-700">
-          <p>تاريخ الطباعة: {nowPrintStamp.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
-          <p className="font-num">الوقت: {nowPrintStamp.toLocaleTimeString('ar-DZ', { hour: '2-digit', minute: '2-digit' })}</p>
-        </div>
-      </div>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div id="taklufati-print-root">
+            <PrintableReportSheet data={printPayload} printedAt={printedAt} />
+          </div>,
+          document.body,
+        )}
 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
@@ -538,17 +546,64 @@ export function ReportsView({
         </div>
       </div>
 
-      {/* Print Signature Footer */}
-      <div className="hidden print:grid grid-cols-2 gap-12 pt-12 text-center text-xs text-slate-700">
-        <div>
-          <p className="font-bold">إمضاء المسؤول / أمين المخزني</p>
-          <div className="mt-10 border-t border-slate-400 w-44 mx-auto" />
+      {showPrintPreview && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="معاينة التقرير للطباعة"
+        >
+          <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 shrink-0">
+              <div>
+                <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                  معاينة التقرير الجاهز للطباعة
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  إذا لم تفتح نافذة الطباعة تلقائياً داخل هذا الإطار، استخدم زر «نسخة للطباعة» ثم اطبع الملف.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPrintable}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[38px]"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>نسخة للطباعة</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrintedAt(new Date());
+                    const res = printReportDocument(printPayload);
+                    if (res === 'downloaded') {
+                      onNotify('تم تنزيل نسخة جاهزة للطباعة (HTML).', 'ok');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 min-h-[38px]"
+                >
+                  <Printer className="h-4 w-4" />
+                  <span>طباعة الآن</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintPreview(false)}
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 min-w-[38px] min-h-[38px] flex items-center justify-center"
+                  aria-label="إغلاق المعاينة"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6">
+              <div className="mx-auto max-w-4xl rounded-lg border border-slate-300 shadow-md overflow-hidden bg-white">
+                <PrintableReportSheet data={printPayload} printedAt={printedAt} />
+              </div>
+            </div>
+          </div>
         </div>
-        <div>
-          <p className="font-bold">إمضاء رئيس المصلحة / المدير</p>
-          <div className="mt-10 border-t border-slate-400 w-44 mx-auto" />
-        </div>
-      </div>
+      )}
     </div>
   );
 }

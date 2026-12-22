@@ -185,9 +185,34 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       width: 190px;
       border-top: 1px solid #64748B;
     }
+    .print-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px dashed #CBD5E1;
+    }
+    .print-btn {
+      background: #0F766E;
+      color: #FFFFFF;
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media print {
+      .print-toolbar { display: none !important; }
+      body { padding: 0 !important; }
+    }
   </style>
 </head>
 <body>
+  <div class="print-toolbar">
+    <button type="button" class="print-btn" onclick="window.print()">طباعة / حفظ كـ PDF</button>
+  </div>
   <div class="header">
     <div class="brand">
       ${APP_LOGO_SVG}
@@ -243,55 +268,22 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
 }
 
 /**
- * Reliable print helper that works cleanly inside sandboxed iframes and dark-mode UIs.
- * Uses a hidden same-origin iframe rather than window.open().
- * Falls back to downloading a ready-to-print HTML file if printing is blocked by the host frame.
+ * Triggers native browser printing synchronously inside the user click gesture
+ * against the dedicated white A4 #taklufati-print-root portal sheet.
+ * Falls back to downloading a ready-to-print HTML file if printing throws.
  */
 export function printReportDocument(input: PrintReportInput): 'printed' | 'downloaded' {
-  const html = buildPrintableReportHtml(input);
-
   try {
-    const existing = document.getElementById('zaad-print-iframe');
-    if (existing) existing.remove();
-
-    const iframe = document.createElement('iframe');
-    iframe.id = 'zaad-print-iframe';
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.style.opacity = '0';
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      throw new Error('Print iframe unavailable');
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      window.print();
+      return 'printed';
     }
-
-    doc.open();
-    doc.write(html);
-    doc.close();
-
-    iframe.contentWindow.focus();
-    setTimeout(() => {
-      try {
-        iframe.contentWindow?.print();
-      } catch {
-        downloadPrintableHtml(html, input.periodTitle);
-      }
-      setTimeout(() => {
-        iframe.remove();
-      }, 2000);
-    }, 250);
-
-    return 'printed';
   } catch {
-    downloadPrintableHtml(html, input.periodTitle);
-    return 'downloaded';
+    // Fall through to HTML download
   }
+  const html = buildPrintableReportHtml(input);
+  downloadPrintableHtml(html, input.periodTitle);
+  return 'downloaded';
 }
 
 export function downloadPrintableHtml(html: string, title = 'taklufati-report'): void {
