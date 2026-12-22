@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  AppReleaseUpdate,
   AppSettings,
   CloudSyncStatus,
   DailyReport,
@@ -21,6 +22,7 @@ interface StoredState {
   version: number;
   updatedAt: string;
   settings: AppSettings;
+  latestUpdate: AppReleaseUpdate | null;
   users: StoredUser[];
   reports: DailyReport[];
 }
@@ -186,8 +188,28 @@ function buildInitialState(): StoredState {
       currency: 'د.ج',
       socialLinks: { ...DEFAULT_SOCIAL_LINKS },
     },
+    latestUpdate: null,
     users: [],
     reports: [],
+  };
+}
+
+function normalizeLatestUpdate(raw: unknown): AppReleaseUpdate | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const version = typeof obj.version === 'string' ? obj.version.trim().slice(0, 32) : '';
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+  const notes = typeof obj.notes === 'string' ? obj.notes.trim().slice(0, 2000) : '';
+  if (!version || !title || !notes) return null;
+  return {
+    version,
+    title,
+    notes,
+    publishedAt:
+      typeof obj.publishedAt === 'string' && obj.publishedAt.trim()
+        ? obj.publishedAt
+        : new Date().toISOString(),
+    publishedBy: typeof obj.publishedBy === 'string' ? obj.publishedBy.trim().slice(0, 80) : 'مدير التطبيق',
   };
 }
 
@@ -216,6 +238,7 @@ function loadStateFromDisk(): StoredState {
       const parsed = JSON.parse(raw) as StoredState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.reports)) {
         parsed.settings = normalizeSettings(parsed.settings);
+        parsed.latestUpdate = normalizeLatestUpdate(parsed.latestUpdate);
         return parsed;
       }
     }
@@ -427,6 +450,26 @@ async function upsertSettingsToSupabase(settings: AppSettings, updatedAt: string
   });
 }
 
+async function upsertLatestUpdateToSupabase(update: AppReleaseUpdate): Promise<void> {
+  await supabaseRequest('app_settings?on_conflict=id', 'app_settings', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      id: 'latest_update',
+      app_title: update.title,
+      currency: update.version,
+      social_links: update,
+      updated_at: update.publishedAt,
+    }),
+  });
+}
+
+async function deleteLatestUpdateFromSupabase(): Promise<void> {
+  await supabaseRequest('app_settings?id=eq.latest_update', 'app_settings', {
+    method: 'DELETE',
+  });
+}
+
 async function upsertSnapshotToSupabase(currentState: StoredState): Promise<void> {
   await supabaseRequest('zaad_workspace_state?on_conflict=id', 'zaad_workspace_state', {
     method: 'POST',
@@ -480,6 +523,8 @@ export interface CommitOptions {
   deletedReportIds?: string[];
   deletedUserId?: string;
   syncSettings?: boolean;
+  syncUpdate?: boolean;
+  eventType?: 'sync' | 'app_update';
   targetOwnerId?: string;
 }
 
@@ -509,6 +554,14 @@ async function pushChangesToSupabase(
 
     if (options?.syncSettings) {
       tasks.push(upsertSettingsToSupabase(currentState.settings, currentState.updatedAt));
+    }
+
+    if (options?.syncUpdate) {
+      if (currentState.latestUpdate) {
+        tasks.push(upsertLatestUpdateToSupabase(currentState.latestUpdate));
+      } else {
+        tasks.push(deleteLatestUpdateFromSupabase());
+      }
     }
 
     if (options?.deletedReportIds) {
@@ -558,6 +611,11 @@ export async function pushAllStateToSupabase(): Promise<{
   }
   try {
     await upsertSettingsToSupabase(state.settings, state.updatedAt);
+    if (state.latestUpdate) {
+      await upsertLatestUpdateToSupabase(state.latestUpdate);
+    } else {
+      await deleteLatestUpdateFromSupabase();
+    }
     await upsertUsersToSupabase(state.users);
     await upsertReportsToSupabase(state.reports);
     await upsertSnapshotToSupabase(state);
@@ -592,7 +650,7 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
     const [usersRes, reportsRes, settingsRes, snapRes] = await Promise.all([
       supabaseRequest('app_users?select=*&order=created_at.asc', 'app_users'),
       supabaseRequest('meal_reports?select=*&order=report_date.desc,updated_at.desc', 'meal_reports'),
-      supabaseRequest('app_settings?id=eq.default&select=*', 'app_settings'),
+      supabaseRequest('app_settings?id=in.(default,latest_update)&select=*', 'app_settings'),
       supabaseRequest('zaad_workspace_state?id=eq.meals_v2&select=payload,version,updated_at', 'zaad_workspace_state'),
     ]);
 
@@ -607,7 +665,8 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
 
     const remoteUsers = userRows.map(fromUserRow).filter((u): u is StoredUser => u !== null);
     const remoteReports = reportRows.map(fromReportRow).filter((r): r is DailyReport => r !== null);
-    const remoteSettingsRow = settingsRows[0];
+    const remoteSettingsRow = settingsRows.find((r) => r.id === 'default');
+    const remoteUpdateRow = settingsRows.find((r) => r.id === 'latest_update');
     const snapPayload = snapRows[0]?.payload;
     const snapVersion = typeof snapRows[0]?.version === 'number' ? snapRows[0].version : 0;
 
@@ -652,6 +711,17 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
       changed = true;
     } else if (snapPayload?.settings) {
       state.settings = normalizeSettings(snapPayload.settings);
+      changed = true;
+    }
+
+    if (remoteUpdateRow) {
+      const normalized = normalizeLatestUpdate(remoteUpdateRow.social_links);
+      if (normalized) {
+        state.latestUpdate = normalized;
+        changed = true;
+      }
+    } else if (snapPayload && 'latestUpdate' in snapPayload && snapVersion >= state.version) {
+      state.latestUpdate = normalizeLatestUpdate(snapPayload.latestUpdate);
       changed = true;
     }
 
@@ -709,12 +779,14 @@ export function getScopedWorkspacePayload(userId: string, role: UserRole): Works
     cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
     ...(isAdmin ? { cloudSync: getCloudSyncStatus() } : {}),
     settings: state.settings,
+    latestUpdate: state.latestUpdate ?? null,
     reports: [...reports].sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt.localeCompare(a.updatedAt)),
     users,
   };
 }
 
 export type BroadcastListener = (event: {
+  type: 'sync' | 'app_update';
   version: number;
   updatedAt: string;
   targetOwnerId?: string;
@@ -736,8 +808,10 @@ export async function commitState(
 
   const syncResult = await pushChangesToSupabase(state, options);
 
+  const eventType = options?.eventType ?? 'sync';
   for (const listener of listeners) {
     listener({
+      type: eventType,
       version: state.version,
       updatedAt: state.updatedAt,
       targetOwnerId: options?.targetOwnerId,

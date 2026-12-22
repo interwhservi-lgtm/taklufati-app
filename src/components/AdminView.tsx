@@ -1,8 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Cloud, Edit3, KeyRound, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Cloud,
+  Edit3,
+  KeyRound,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
+  type AppReleaseUpdate,
   type AppSettings,
   type CloudSyncStatus,
   type DailyReport,
@@ -10,11 +22,13 @@ import {
   type UserRole,
 } from '../types.ts';
 import { formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
+import { splitUpdateNotes } from './AppUpdateBanner.tsx';
 
 interface AdminViewProps {
   users: UserPublic[];
   reports: DailyReport[];
   settings: AppSettings;
+  latestUpdate?: AppReleaseUpdate | null;
   cloudProvider: 'supabase' | 'local';
   cloudSync?: CloudSyncStatus;
   currentUser: UserPublic;
@@ -29,6 +43,7 @@ export function AdminView({
   users,
   reports,
   settings,
+  latestUpdate = null,
   cloudProvider,
   cloudSync,
   currentUser,
@@ -38,7 +53,7 @@ export function AdminView({
   onDeleteReport,
   onNotify,
 }: AdminViewProps) {
-  const [subTab, setSubTab] = useState<'users' | 'reports' | 'settings'>('users');
+  const [subTab, setSubTab] = useState<'users' | 'reports' | 'settings' | 'updates'>('users');
   const [userFilter, setUserFilter] = useState<string>('all');
 
   // Create / Edit User modal
@@ -55,6 +70,13 @@ export function AdminView({
   const [social, setSocial] = useState({ ...settings.socialLinks });
   const [savingSettings, setSavingSettings] = useState(false);
   const [syncingSupabase, setSyncingSupabase] = useState(false);
+
+  // Live app updates publisher
+  const [updateVersion, setUpdateVersion] = useState('');
+  const [updateTitle, setUpdateTitle] = useState('');
+  const [updateNotes, setUpdateNotes] = useState('');
+  const [publishingUpdate, setPublishingUpdate] = useState(false);
+  const [removingUpdate, setRemovingUpdate] = useState(false);
 
   const filteredReports = useMemo(() => {
     if (userFilter === 'all') return reports;
@@ -228,6 +250,69 @@ export function AdminView({
     }
   };
 
+  const handlePublishUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPublishingUpdate(true);
+    try {
+      const res = await authFetch('/api/admin/updates', {
+        method: 'POST',
+        body: JSON.stringify({
+          version: updateVersion.trim(),
+          title: updateTitle.trim(),
+          notes: updateNotes.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
+      if (!res.ok) {
+        onNotify(data.error ?? 'تعذّر إرسال التحديث.', 'err');
+        return;
+      }
+      if (data.workspace) onWorkspaceUpdated(data.workspace);
+      setUpdateVersion('');
+      setUpdateTitle('');
+      setUpdateNotes('');
+      if (data.syncWarning) {
+        onNotify(`أُرسل التحديث مباشرة لكن تعذّر حفظه في Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify('تم إرسال التحديث مباشرة لجميع المستخدمين المتصلين.', 'ok');
+      }
+    } catch {
+      onNotify('تعذّر الاتصال بالخادم.', 'err');
+    } finally {
+      setPublishingUpdate(false);
+    }
+  };
+
+  const handleWithdrawUpdate = async () => {
+    setRemovingUpdate(true);
+    try {
+      const res = await authFetch('/api/admin/updates', { method: 'DELETE' });
+      const data = (await res.json()) as {
+        error?: string;
+        workspace?: unknown;
+        syncWarning?: string;
+      };
+      if (!res.ok) {
+        onNotify(data.error ?? 'تعذّر سحب التحديث.', 'err');
+        return;
+      }
+      if (data.workspace) onWorkspaceUpdated(data.workspace);
+      if (data.syncWarning) {
+        onNotify(`سُحب محلياً لكن تعذّر التحديث في Supabase: ${data.syncWarning}`, 'err');
+      } else {
+        onNotify('تم سحب إشعار التحديث بنجاح.', 'ok');
+      }
+    } catch {
+      onNotify('تعذّر الاتصال بالخادم.', 'err');
+    } finally {
+      setRemovingUpdate(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -252,12 +337,13 @@ export function AdminView({
       </div>
 
       {/* Sub Tabs */}
-      <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+      <div className="flex flex-wrap items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 gap-1 w-fit">
         {(
           [
             ['users', `المستخدمون (${users.length})`],
             ['reports', `تقارير الجميع (${reports.length})`],
             ['settings', 'الإعدادات والتواصل'],
+            ['updates', 'التحديثات'],
           ] as const
         ).map(([val, label]) => (
           <button
@@ -612,6 +698,140 @@ export function AdminView({
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingSupabase ? 'animate-spin' : ''}`} />
                   <span>{syncingSupabase ? 'جارٍ المزامنة...' : 'فحص ومزامنة جميع البيانات الآن'}</span>
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIVE APP UPDATES TAB */}
+      {subTab === 'updates' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={(e) => void handlePublishUpdate(e)}
+            className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5"
+          >
+            <div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Sparkles className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
+                <span>إرسال تحديث جديد للمستخدمين</span>
+              </h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                بمجرد الإرسال، سيظهر إشعار فوري لجميع المستخدمين داخل التطبيق مع زر «تحديث الآن» لعرض كل ما هو جديد.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  عنوان التحديث
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  placeholder="مثال: تحسينات في الطباعة والوضع الليلي"
+                  value={updateTitle}
+                  onChange={(e) => setUpdateTitle(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  رقم الإصدار <span className="font-normal text-slate-400">(اختياري)</span>
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  maxLength={32}
+                  placeholder="1.2.0"
+                  value={updateVersion}
+                  onChange={(e) => setUpdateVersion(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-left min-h-[42px]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                ما الجديد في هذا التحديث؟ <span className="font-normal text-slate-400">(اكتب كل ميزة في سطر مستقل)</span>
+              </label>
+              <textarea
+                rows={5}
+                required
+                minLength={3}
+                maxLength={2000}
+                placeholder={'إصلاح طباعة التقارير بشكل أفقي واضح\nإضافة زر الوضع الليلي في الأعلى\nتسريع حفظ ومراجعة الوجبات اليومية'}
+                value={updateNotes}
+                onChange={(e) => setUpdateNotes(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm leading-relaxed"
+              />
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={publishingUpdate}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{publishingUpdate ? 'جارٍ الإرسال...' : 'إرسال التحديث لجميع المستخدمين'}</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="lg:col-span-4 space-y-4 h-fit">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+                  التحديث النشط حالياً
+                </h2>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                    latestUpdate
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                  }`}
+                >
+                  {latestUpdate ? latestUpdate.version : 'لا يوجد'}
+                </span>
+              </div>
+
+              {latestUpdate ? (
+                <div className="space-y-3">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      {latestUpdate.title}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      نُشر في {formatDateTimeArabic(latestUpdate.publishedAt)}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5 border-t border-slate-100 dark:border-slate-800 pt-3">
+                    {splitUpdateNotes(latestUpdate.notes).map((line, i) => (
+                      <div key={`${i}-${line.slice(0, 12)}`} className="flex items-start gap-2">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {line}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleWithdrawUpdate()}
+                    disabled={removingUpdate}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-2 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 disabled:opacity-60 min-h-[40px]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{removingUpdate ? 'جارٍ السحب...' : 'سحب التحديث'}</span>
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  لم يُنشر أي تحديث نشط بعد. استخدم النموذج المجاور لإرسال إشعار فوري لجميع المستخدمين.
+                </p>
               )}
             </div>
           </div>

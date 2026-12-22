@@ -62,12 +62,21 @@ export interface CloudSyncStatus {
   lastError: string | null;
 }
 
+export interface AppReleaseUpdate {
+  version: string;
+  title: string;
+  notes: string;
+  publishedAt: string;
+  publishedBy: string;
+}
+
 export interface WorkspacePayload {
   version: number;
   updatedAt: string;
   cloudProvider: 'supabase' | 'local';
   cloudSync?: CloudSyncStatus; // Admin-only diagnostics
   settings: AppSettings;
+  latestUpdate?: AppReleaseUpdate | null; // Visible to all authenticated users
   reports: DailyReport[];
   users: UserPublic[]; // Empty array for non-admin users (admin-only!)
 }

@@ -26,6 +26,12 @@ import { ContactView } from './components/ContactView.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { LiveDateTime } from './components/LiveDateTime.tsx';
+import {
+  AppUpdateBanner,
+  ChangelogModal,
+  getSeenUpdateVersion,
+  setSeenUpdateVersion,
+} from './components/AppUpdateBanner.tsx';
 import { OfflineIndicator, useOnlineStatus } from './lib/usePWAInstall.tsx';
 
 type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
@@ -86,8 +92,17 @@ export default function App() {
       return false;
     }
   });
+  const [seenUpdateVersion, setSeenUpdateVersionState] = useState<string | null>(() =>
+    getSeenUpdateVersion(),
+  );
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [hasSwUpdate, setHasSwUpdate] = useState(false);
 
   const toastTimer = useRef<number | null>(null);
+  const waitingWorkerRef = useRef<ServiceWorker | null>(null);
+  const lastKnownUpdateVersionRef = useRef<string | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -109,6 +124,7 @@ export default function App() {
   const applyWorkspace = useCallback((next: unknown) => {
     const payload = next as WorkspacePayload;
     if (!payload || !Array.isArray(payload.reports)) return;
+    lastKnownUpdateVersionRef.current = payload.latestUpdate?.version ?? null;
     setWorkspace(payload);
     try {
       localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(payload));
@@ -226,7 +242,22 @@ export default function App() {
           const blocks = buffer.split('\n\n');
           buffer = blocks.pop() ?? '';
           for (const block of blocks) {
-            if (block.includes('event: sync')) {
+            if (block.includes('event: app_update')) {
+              const prevVersion = lastKnownUpdateVersionRef.current;
+              const wsRes = await fetch('/api/workspace', {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal,
+              });
+              if (wsRes.ok) {
+                const nextWs = (await wsRes.json()) as WorkspacePayload;
+                const nextVersion = nextWs.latestUpdate?.version ?? null;
+                applyWorkspace(nextWs);
+                if (nextVersion && nextVersion !== prevVersion) {
+                  setDismissedUpdateVersion(null);
+                  notify('يوجد تحديث جديد متاح للتطبيق!', 'ok');
+                }
+              }
+            } else if (block.includes('event: sync')) {
               const wsRes = await fetch('/api/workspace', {
                 headers: { Authorization: `Bearer ${token}` },
                 signal: controller.signal,
@@ -242,7 +273,98 @@ export default function App() {
 
     void listenEvents();
     return () => controller.abort();
-  }, [token, applyWorkspace]);
+  }, [token, applyWorkspace, notify]);
+
+  // Detect real Service Worker / build updates safely
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let active = true;
+    let registrationRef: ServiceWorkerRegistration | undefined;
+
+    const handleInstalling = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (!active) return;
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          waitingWorkerRef.current = worker;
+          setHasSwUpdate(true);
+        }
+      });
+    };
+
+    const onUpdateFound = () => {
+      if (registrationRef) handleInstalling(registrationRef.installing);
+    };
+
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (!active || !reg) return;
+        registrationRef = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          waitingWorkerRef.current = reg.waiting;
+          setHasSwUpdate(true);
+        }
+        reg.addEventListener('updatefound', onUpdateFound);
+      })
+      .catch(() => {
+        // ignore SW errors in unsupported contexts
+      });
+
+    return () => {
+      active = false;
+      registrationRef?.removeEventListener('updatefound', onUpdateFound);
+    };
+  }, []);
+
+  const handleApplySwUpdate = useCallback(async () => {
+    try {
+      const worker = waitingWorkerRef.current;
+      if (worker) {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // proceed to reload anyway
+    }
+    window.location.reload();
+  }, []);
+
+  const handleTriggerUpdate = useCallback(async () => {
+    setApplyingUpdate(true);
+    try {
+      let latest = workspace?.latestUpdate ?? null;
+      if (token && navigator.onLine) {
+        const wsRes = await authFetch('/api/workspace');
+        if (wsRes.ok) {
+          const nextWs = (await wsRes.json()) as WorkspacePayload;
+          applyWorkspace(nextWs);
+          latest = nextWs.latestUpdate ?? null;
+        }
+      }
+      if (latest) {
+        setSeenUpdateVersion(latest.version);
+        setSeenUpdateVersionState(latest.version);
+        setDismissedUpdateVersion(null);
+        setChangelogOpen(true);
+      } else if (hasSwUpdate) {
+        await handleApplySwUpdate();
+      } else {
+        notify('التطبيق محدث بالفعل إلى آخر إصدار.', 'ok');
+      }
+    } catch {
+      if (hasSwUpdate) {
+        await handleApplySwUpdate();
+      } else {
+        notify('تعذّر جلب تفاصيل التحديث حالياً.', 'err');
+      }
+    } finally {
+      setApplyingUpdate(false);
+    }
+  }, [workspace?.latestUpdate, token, authFetch, applyWorkspace, hasSwUpdate, handleApplySwUpdate, notify]);
 
   const handleSaveReport = useCallback(
     async (input: {
@@ -612,6 +734,23 @@ export default function App() {
         </header>
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
+          <AppUpdateBanner
+            latestUpdate={workspace.latestUpdate ?? null}
+            hasSwUpdate={hasSwUpdate}
+            isNewAnnouncement={Boolean(
+              workspace.latestUpdate &&
+                workspace.latestUpdate.version !== seenUpdateVersion &&
+                workspace.latestUpdate.version !== dismissedUpdateVersion,
+            )}
+            updating={applyingUpdate}
+            onUpdateClick={() => void handleTriggerUpdate()}
+            onDismiss={
+              workspace.latestUpdate
+                ? () => setDismissedUpdateVersion(workspace.latestUpdate!.version)
+                : undefined
+            }
+          />
+
           {activeTab === 'meals' && (
             <MealEntryView
               reports={workspace.reports}
@@ -641,6 +780,7 @@ export default function App() {
               users={workspace.users}
               reports={workspace.reports}
               settings={workspace.settings}
+              latestUpdate={workspace.latestUpdate ?? null}
               cloudProvider={workspace.cloudProvider}
               cloudSync={workspace.cloudSync}
               currentUser={currentUser}
@@ -712,6 +852,15 @@ export default function App() {
           onTokenRotated={(newToken) => setToken(newToken)}
           onClose={() => setShowPasswordModal(false)}
           onNotify={notify}
+        />
+      )}
+
+      {changelogOpen && workspace.latestUpdate && (
+        <ChangelogModal
+          update={workspace.latestUpdate}
+          hasSwUpdate={hasSwUpdate}
+          onApplySwUpdate={() => void handleApplySwUpdate()}
+          onClose={() => setChangelogOpen(false)}
         />
       )}
 

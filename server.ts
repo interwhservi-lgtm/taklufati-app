@@ -128,6 +128,7 @@ app.get('/api/auth/status', async (_req, res) => {
     needsSetup: !hasAdminClaimed() && !hasOverride,
     appTitle: state.settings.appTitle,
     cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
+    latestUpdate: state.latestUpdate ?? null,
   });
 });
 
@@ -307,6 +308,10 @@ app.get('/api/events', requireAuth, (req: AuthRequest, res) => {
   sendEvent('connected', { version: getState().version });
 
   const unsubscribe = subscribeChanges((payload) => {
+    if (payload.type === 'app_update') {
+      sendEvent('app_update', { version: payload.version, updatedAt: payload.updatedAt });
+      return;
+    }
     // Only notify the owning user or the admin
     if (isAdmin || !payload.targetOwnerId || payload.targetOwnerId === userId) {
       sendEvent('sync', { version: payload.version, updatedAt: payload.updatedAt });
@@ -703,6 +708,64 @@ app.put('/api/admin/settings', requireAuth, requireAdmin, async (req: AuthReques
   const sync = await commitState({ syncSettings: true });
   res.json({
     settings: state.settings,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
+  });
+});
+
+// ---------- Admin-Only Live In-App Updates ----------
+
+function buildDefaultUpdateVersion(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `v${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+}
+
+app.post('/api/admin/updates', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  const title = cleanText(req.body?.title, 120);
+  const notes = cleanText(req.body?.notes, 2000);
+  const rawVersion = cleanText(req.body?.version, 32);
+  const version = rawVersion || buildDefaultUpdateVersion();
+
+  if (title.length < 2) {
+    res.status(400).json({ error: 'يرجى إدخال عنوان واضح للتحديث.' });
+    return;
+  }
+  if (notes.length < 3) {
+    res.status(400).json({ error: 'يرجى كتابة تفاصيل التحديث أو المزايا الجديدة.' });
+    return;
+  }
+  if (!/^[a-zA-Z0-9._\-\u0600-\u06FF ]{1,32}$/.test(version)) {
+    res.status(400).json({ error: 'رقم الإصدار يحتوي على رموز غير مسموحة.' });
+    return;
+  }
+
+  const state = getState();
+  const latestUpdate = {
+    version,
+    title,
+    notes,
+    publishedAt: new Date().toISOString(),
+    publishedBy: req.session!.fullName,
+  };
+  state.latestUpdate = latestUpdate;
+
+  const sync = await commitState({ syncUpdate: true, eventType: 'app_update' });
+  res.status(201).json({
+    ok: true,
+    latestUpdate,
+    workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
+    syncWarning: sync.ok ? undefined : sync.error,
+  });
+});
+
+app.delete('/api/admin/updates', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  const state = getState();
+  state.latestUpdate = null;
+
+  const sync = await commitState({ syncUpdate: true, eventType: 'app_update' });
+  res.json({
+    ok: true,
     workspace: getScopedWorkspacePayload(req.session!.userId, req.session!.role),
     syncWarning: sync.ok ? undefined : sync.error,
   });
