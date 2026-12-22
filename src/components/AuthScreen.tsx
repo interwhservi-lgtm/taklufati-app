@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import type { UserPublic, WorkspacePayload } from '../types.ts';
-import { PWAInstallButton } from '../lib/usePWAInstall.tsx';
 import { BrandLogo } from './BrandLogo.tsx';
 import { LiveDateTime } from './LiveDateTime.tsx';
 
@@ -86,14 +85,11 @@ export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreen
 
       <div className="lg:col-span-6 flex flex-col justify-between px-6 py-8 sm:px-12 lg:px-16">
         <div className="space-y-2.5 animate-auth-rise" style={{ animationDelay: '1.75s' }}>
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <BrandLogo size={38} />
-              <span className="font-display text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                تكلفتي
-              </span>
-            </div>
-            <PWAInstallButton compact />
+          <div className="flex items-center gap-3">
+            <BrandLogo size={38} />
+            <span className="font-display text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">
+              تكلفتي
+            </span>
           </div>
           <LiveDateTime variant="compact" className="pt-2 border-t border-slate-200/70 dark:border-slate-800" />
         </div>

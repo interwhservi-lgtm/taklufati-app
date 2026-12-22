@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Cloud, Download, Edit3, KeyRound, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
+import { Cloud, Edit3, KeyRound, RefreshCw, Trash2, UserPlus, X } from 'lucide-react';
 import {
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
@@ -10,7 +10,6 @@ import {
   type UserRole,
 } from '../types.ts';
 import { formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
-import { BrandLogo } from './BrandLogo.tsx';
 
 interface AdminViewProps {
   users: UserPublic[];
@@ -25,8 +24,6 @@ interface AdminViewProps {
   onDeleteReport: (report: DailyReport) => Promise<void>;
   onNotify: (msg: string, tone?: 'ok' | 'err') => void;
 }
-
-const CURRENCIES = ['د.ج', 'ر.س', 'د.م', 'د.ت', 'ج.م', 'USD'];
 
 export function AdminView({
   users,
@@ -54,9 +51,7 @@ export function AdminView({
   const [unitName, setUnitName] = useState('');
   const [savingUser, setSavingUser] = useState(false);
 
-  // Settings & Social links
-  const [appTitle, setAppTitle] = useState(settings.appTitle);
-  const [currency, setCurrency] = useState(settings.currency);
+  // Social links settings
   const [social, setSocial] = useState({ ...settings.socialLinks });
   const [savingSettings, setSavingSettings] = useState(false);
   const [syncingSupabase, setSyncingSupabase] = useState(false);
@@ -183,7 +178,7 @@ export function AdminView({
     try {
       const res = await authFetch('/api/admin/settings', {
         method: 'PUT',
-        body: JSON.stringify({ appTitle, currency, socialLinks: social }),
+        body: JSON.stringify({ socialLinks: social }),
       });
       const data = (await res.json()) as {
         error?: string;
@@ -421,16 +416,16 @@ export function AdminView({
                         {formatDateArabic(r.date)}
                       </td>
                       <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.breakfast.costPerStudent, currency)}
+                        {formatMoney(r.breakfast.costPerStudent, settings.currency)}
                       </td>
                       <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.lunch.costPerStudent, currency)}
+                        {formatMoney(r.lunch.costPerStudent, settings.currency)}
                       </td>
                       <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.dinner.costPerStudent, currency)}
+                        {formatMoney(r.dinner.costPerStudent, settings.currency)}
                       </td>
                       <td className="py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 text-right whitespace-nowrap">
-                        {formatMoney(r.totalAmount, currency)}
+                        {formatMoney(r.totalAmount, settings.currency)}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-left">
                         <div className="inline-flex items-center gap-1">
@@ -475,40 +470,10 @@ export function AdminView({
             onSubmit={(e) => void handleSaveSettings(e)}
             className="lg:col-span-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5"
           >
-            <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-              الإعدادات العامة وروابط التواصل
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">اسم التطبيق / المؤسسة</label>
-                <input
-                  type="text"
-                  value={appTitle}
-                  onChange={(e) => setAppTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">العملة</label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-4">
-              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+            <div className="space-y-4">
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
                 روابط صفحة التواصل (تظهر لجميع المستخدمين)
-              </h3>
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">فيسبوك (Facebook)</label>
@@ -600,38 +565,6 @@ export function AdminView({
           </form>
 
           <div className="lg:col-span-4 space-y-4 h-fit">
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-              <div className="flex items-center gap-3">
-                <BrandLogo size={56} />
-                <div>
-                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    شعار التطبيق
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    تحميل الشعار الرسمي لتطبيق تكلفتي
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <a
-                  href="/pwa-512x512.png"
-                  download="taklufati-logo.png"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 transition-colors min-h-[42px]"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>تحميل بصيغة PNG (512×512)</span>
-                </a>
-                <a
-                  href="/icon.svg"
-                  download="taklufati-logo.svg"
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[42px]"
-                >
-                  <Download className="h-4 w-4" />
-                  <span>تحميل بصيغة SVG (جودة لا محدودة)</span>
-                </a>
-              </div>
-            </div>
-
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

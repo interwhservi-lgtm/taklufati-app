@@ -26,7 +26,7 @@ import { ContactView } from './components/ContactView.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { LiveDateTime } from './components/LiveDateTime.tsx';
-import { OfflineIndicator, PWAInstallButton, useOnlineStatus } from './lib/usePWAInstall.tsx';
+import { OfflineIndicator, useOnlineStatus } from './lib/usePWAInstall.tsx';
 
 type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
 
@@ -503,9 +503,6 @@ export default function App() {
               <span>مزامنة ({pendingOps.length})</span>
             </button>
           )}
-          <div className="px-2">
-            <PWAInstallButton />
-          </div>
           <div className="flex items-center justify-between gap-2 px-2 py-2">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{currentUser.fullName}</p>
