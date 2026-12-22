@@ -67,8 +67,22 @@ export function isSupabaseConfigured(): boolean {
 }
 
 export function getCloudSyncStatus(): CloudSyncStatus {
+  const configured = isSupabaseConfigured();
+  if (!configured) {
+    const missing: string[] = [];
+    if (!(process.env.SUPABASE_URL ?? '').trim()) missing.push('SUPABASE_URL');
+    if (!(process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    return {
+      configured: false,
+      lastSyncedAt,
+      lastError:
+        missing.length > 0
+          ? `المتغير غير مضبوط في process.env: ${missing.join('، ')}.`
+          : 'قيمة SUPABASE_URL غير صالحة.',
+    };
+  }
   return {
-    configured: isSupabaseConfigured(),
+    configured: true,
     lastSyncedAt,
     lastError: lastSyncError,
   };
@@ -261,7 +275,11 @@ async function supabaseRequest(
   const endpoint = new URL(`${creds.baseUrl}/rest/v1/${pathAndQuery}`);
   const headers = new Headers(init.headers);
   headers.set('apikey', creds.apiKey);
-  headers.set('Authorization', `Bearer ${creds.apiKey}`);
+  // Send Authorization Bearer for legacy JWT service_role keys (eyJ...);
+  // new Supabase secret keys (sb_secret_...) authenticate via the apikey header.
+  if (creds.apiKey.startsWith('eyJ') || creds.apiKey.split('.').length === 3) {
+    headers.set('Authorization', `Bearer ${creds.apiKey}`);
+  }
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
