@@ -436,6 +436,8 @@ export default function App() {
         <AuthScreen
           needsSetup={authStatus.needsSetup}
           appTitle={authStatus.appTitle}
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((d) => !d)}
           onAuthenticated={handleAuthenticated}
         />
         <OfflineIndicator />
@@ -544,7 +546,19 @@ export default function App() {
               {workspace.settings.appTitle}
             </p>
           </div>
-          <LiveDateTime variant="bar" />
+          <div className="flex items-center gap-3 shrink-0">
+            <LiveDateTime variant="bar" />
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-h-[36px]"
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
+              <span>{darkMode ? 'نهاري' : 'ليلي'}</span>
+            </button>
+          </div>
         </header>
 
         <header className="no-print md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">

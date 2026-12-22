@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { UserPublic, WorkspacePayload } from '../types.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import { LiveDateTime } from './LiveDateTime.tsx';
@@ -7,12 +7,20 @@ import { LiveDateTime } from './LiveDateTime.tsx';
 interface AuthScreenProps {
   needsSetup: boolean;
   appTitle: string;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
   onAuthenticated: (token: string, user: UserPublic, workspace: WorkspacePayload) => void;
 }
 
 const HERO_IMAGE = '/src/assets/images/modern_restaurant_hero_1797892395138.jpg';
 
-export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreenProps) {
+export function AuthScreen({
+  needsSetup,
+  appTitle,
+  darkMode,
+  onToggleDarkMode,
+  onAuthenticated,
+}: AuthScreenProps) {
   const [mode, setMode] = useState<'setup' | 'login'>(needsSetup ? 'setup' : 'login');
   const [fullName, setFullName] = useState('');
   const [customTitle, setCustomTitle] = useState(appTitle || 'تكلفتي — حساب تكلفة الوجبات والتقارير');
@@ -85,11 +93,23 @@ export function AuthScreen({ needsSetup, appTitle, onAuthenticated }: AuthScreen
 
       <div className="lg:col-span-6 flex flex-col justify-between px-6 py-8 sm:px-12 lg:px-16">
         <div className="space-y-2.5 animate-auth-rise" style={{ animationDelay: '1.75s' }}>
-          <div className="flex items-center gap-3">
-            <BrandLogo size={38} />
-            <span className="font-display text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">
-              تكلفتي
-            </span>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <BrandLogo size={38} />
+              <span className="font-display text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                تكلفتي
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-h-[40px] shrink-0"
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
+              <span>{darkMode ? 'نهاري' : 'ليلي'}</span>
+            </button>
           </div>
           <LiveDateTime variant="compact" className="pt-2 border-t border-slate-200/70 dark:border-slate-800" />
         </div>
