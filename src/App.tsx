@@ -674,11 +674,10 @@ export default function App() {
               type="button"
               onClick={() => setDarkMode((d) => !d)}
               aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-h-[36px]"
+              title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-w-[36px] min-h-[36px]"
             >
               {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
-              <span>{darkMode ? 'نهاري' : 'ليلي'}</span>
             </button>
           </div>
         </header>

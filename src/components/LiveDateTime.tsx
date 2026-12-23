@@ -6,6 +6,31 @@ interface LiveDateTimeProps {
   className?: string;
 }
 
+function formatHijriDate(date: Date, includeWeekday: boolean): string {
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: includeWeekday ? 'long' : undefined,
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  };
+  const locales = [
+    'ar-DZ-u-ca-islamic-umalqura-nu-latn',
+    'ar-SA-u-ca-islamic-umalqura-nu-latn',
+    'ar-u-ca-islamic-nu-latn',
+  ];
+  for (const loc of locales) {
+    try {
+      const formatted = new Intl.DateTimeFormat(loc, options).format(date);
+      if (formatted) {
+        return formatted.includes('هـ') ? formatted : `${formatted} هـ`;
+      }
+    } catch {
+      // try next locale fallback
+    }
+  }
+  return '';
+}
+
 export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimeProps) {
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -14,8 +39,9 @@ export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimePr
     return () => window.clearInterval(id);
   }, []);
 
-  const dateText = now.toLocaleDateString('ar-DZ', {
-    weekday: variant === 'bar' ? 'long' : undefined,
+  const hijriText = formatHijriDate(now, variant === 'bar');
+
+  const gregorianText = now.toLocaleDateString('ar-DZ', {
     year: 'numeric',
     month: variant === 'bar' ? 'long' : 'short',
     day: 'numeric',
@@ -34,10 +60,19 @@ export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimePr
         className={`flex items-center justify-between gap-3 text-[11px] text-slate-600 dark:text-slate-300 ${className}`}
         aria-live="off"
       >
-        <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+        <div className="inline-flex items-center gap-2 min-w-0">
           <CalendarDays className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-          <span className="truncate">{dateText}</span>
-        </span>
+          <div className="flex flex-col leading-tight min-w-0">
+            {hijriText && (
+              <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {hijriText}
+              </span>
+            )}
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+              {gregorianText}
+            </span>
+          </div>
+        </div>
         <span className="inline-flex items-center gap-1 shrink-0 font-num font-semibold text-slate-800 dark:text-slate-100">
           <Clock className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
           <span>{timeText}</span>
@@ -51,11 +86,20 @@ export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimePr
       className={`inline-flex items-center gap-4 text-xs text-slate-600 dark:text-slate-300 ${className}`}
       aria-live="off"
     >
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <div className="inline-flex items-center gap-2 whitespace-nowrap">
         <CalendarDays className="h-4 w-4 text-teal-700 dark:text-teal-400 shrink-0" />
-        <span className="font-medium">{dateText}</span>
-      </span>
-      <span className="h-3.5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+        <div className="flex flex-col leading-tight text-right">
+          {hijriText && (
+            <span className="text-[11px] font-semibold text-slate-900 dark:text-white">
+              {hijriText}
+            </span>
+          )}
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            {gregorianText}
+          </span>
+        </div>
+      </div>
+      <span className="h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <Clock className="h-4 w-4 text-teal-700 dark:text-teal-400 shrink-0" />
         <span className="font-num font-semibold text-slate-900 dark:text-white tracking-wide">
