@@ -75,8 +75,9 @@ export default function App() {
     appTitle: string;
   }>({ loading: true, needsSetup: false, appTitle: '' });
 
-  // Auth token kept strictly in JS/React memory (never persisted in localStorage)
+  // Optional in-memory Bearer token (never persisted in localStorage); persistent stay-signed-in uses HttpOnly cookie
   const [token, setToken] = useState<string | null>(null);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<UserPublic | null>(null);
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>('meals');
@@ -135,39 +136,75 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/status')
-      .then((res) => res.json())
-      .then((data: { needsSetup?: boolean; appTitle?: string }) => {
-        if (!active) return;
-        setAuthStatus({
-          loading: false,
-          needsSetup: Boolean(data.needsSetup),
-          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+
+    async function bootstrapSession() {
+      let needsSetup = false;
+      let appTitle = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
+
+      try {
+        const statusRes = await fetch('/api/auth/status', { credentials: 'same-origin' });
+        if (statusRes.ok) {
+          const data = (await statusRes.json()) as { needsSetup?: boolean; appTitle?: string };
+          needsSetup = Boolean(data.needsSetup);
+          if (data.appTitle) appTitle = data.appTitle;
+        }
+      } catch {
+        // continue to attempt session restore
+      }
+
+      try {
+        const meRes = await fetch('/api/auth/me', {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'taklufati-spa' },
         });
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuthStatus({
-          loading: false,
-          needsSetup: false,
-          appTitle: 'تكلفتي — حساب تكلفة الوجبات والتقارير',
-        });
+        if (meRes.ok && active) {
+          const data = (await meRes.json()) as { user?: UserPublic; workspace?: WorkspacePayload };
+          if (data.user && data.workspace) {
+            setCurrentUser(data.user);
+            applyWorkspace(data.workspace);
+            setIsAuthenticated(true);
+            setAuthStatus({
+              loading: false,
+              needsSetup: false,
+              appTitle: data.workspace.settings.appTitle || appTitle,
+            });
+            return;
+          }
+        }
+      } catch {
+        // no network or session unavailable
+      }
+
+      if (!active) return;
+      setAuthStatus({
+        loading: false,
+        needsSetup,
+        appTitle,
       });
+    }
+
+    void bootstrapSession();
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyWorkspace]);
 
   const authFetch = useCallback(
     async (url: string, init: RequestInit = {}): Promise<Response> => {
       const headers = new Headers(init.headers);
+      headers.set('X-Requested-With', 'taklufati-spa');
       if (token) headers.set('Authorization', `Bearer ${token}`);
       if (typeof init.body === 'string' && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
-      const res = await fetch(url, { ...init, headers });
+      const res = await fetch(url, {
+        ...init,
+        credentials: 'same-origin',
+        headers,
+      });
       if (res.status === 401) {
         setToken(null);
+        setIsAuthenticated(false);
         setCurrentUser(null);
         notify('انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.', 'err');
       }
@@ -178,17 +215,20 @@ export default function App() {
 
   // Flush offline queue automatically when online
   const flushOfflineQueue = useCallback(async () => {
-    if (!token || !navigator.onLine) return;
+    if (!isAuthenticated || !navigator.onLine) return;
     const ops = loadQueue();
     if (ops.length === 0) return;
     setSyncing(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'taklufati-spa',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/reports/sync', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        credentials: 'same-origin',
+        headers,
         body: JSON.stringify({ operations: ops }),
       });
       if (res.ok) {
@@ -211,23 +251,28 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  }, [token, applyWorkspace, notify]);
+  }, [isAuthenticated, token, applyWorkspace, notify]);
 
   useEffect(() => {
-    if (isOnline && token && pendingOps.length > 0) {
+    if (isOnline && isAuthenticated && pendingOps.length > 0) {
       void flushOfflineQueue();
     }
-  }, [isOnline, token, pendingOps.length, flushOfflineQueue]);
+  }, [isOnline, isAuthenticated, pendingOps.length, flushOfflineQueue]);
 
-  // Real-time SSE sync via Bearer fetch stream
+  // Real-time SSE sync via same-origin cookie + optional Bearer fetch stream
   useEffect(() => {
-    if (!token) return;
+    if (!isAuthenticated) return;
     const controller = new AbortController();
 
     async function listenEvents() {
       try {
+        const headers: Record<string, string> = {
+          'X-Requested-With': 'taklufati-spa',
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch('/api/events', {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'same-origin',
+          headers,
           signal: controller.signal,
         });
         if (!res.ok || !res.body) return;
@@ -245,7 +290,8 @@ export default function App() {
             if (block.includes('event: app_update')) {
               const prevVersion = lastKnownUpdateVersionRef.current;
               const wsRes = await fetch('/api/workspace', {
-                headers: { Authorization: `Bearer ${token}` },
+                credentials: 'same-origin',
+                headers,
                 signal: controller.signal,
               });
               if (wsRes.ok) {
@@ -259,7 +305,8 @@ export default function App() {
               }
             } else if (block.includes('event: sync')) {
               const wsRes = await fetch('/api/workspace', {
-                headers: { Authorization: `Bearer ${token}` },
+                credentials: 'same-origin',
+                headers,
                 signal: controller.signal,
               });
               if (wsRes.ok) applyWorkspace(await wsRes.json());
@@ -273,7 +320,7 @@ export default function App() {
 
     void listenEvents();
     return () => controller.abort();
-  }, [token, applyWorkspace, notify]);
+  }, [isAuthenticated, token, applyWorkspace, notify]);
 
   // Detect real Service Worker / build updates safely
   useEffect(() => {
@@ -337,7 +384,7 @@ export default function App() {
     setApplyingUpdate(true);
     try {
       let latest = workspace?.latestUpdate ?? null;
-      if (token && navigator.onLine) {
+      if (isAuthenticated && navigator.onLine) {
         const wsRes = await authFetch('/api/workspace');
         if (wsRes.ok) {
           const nextWs = (await wsRes.json()) as WorkspacePayload;
@@ -364,7 +411,7 @@ export default function App() {
     } finally {
       setApplyingUpdate(false);
     }
-  }, [workspace?.latestUpdate, token, authFetch, applyWorkspace, hasSwUpdate, handleApplySwUpdate, notify]);
+  }, [workspace?.latestUpdate, isAuthenticated, authFetch, applyWorkspace, hasSwUpdate, handleApplySwUpdate, notify]);
 
   const handleSaveReport = useCallback(
     async (input: {
@@ -494,6 +541,7 @@ export default function App() {
 
   const handleAuthenticated = (newToken: string, user: UserPublic, ws: WorkspacePayload) => {
     setToken(newToken);
+    setIsAuthenticated(true);
     setCurrentUser(user);
     applyWorkspace(ws);
     setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: ws.settings.appTitle }));
@@ -503,16 +551,20 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (token) {
-        await fetch('/api/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      }
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'taklufati-spa',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+      });
     } catch {
       // ignore
     }
     setToken(null);
+    setIsAuthenticated(false);
     setCurrentUser(null);
     setWorkspace(null);
     setActiveTab('meals');
@@ -523,7 +575,7 @@ export default function App() {
       // ignore
     }
     try {
-      const res = await fetch('/api/auth/status');
+      const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
       if (res.ok) {
         const data = (await res.json()) as { needsSetup?: boolean; appTitle?: string };
         setAuthStatus({
@@ -552,7 +604,7 @@ export default function App() {
     );
   }
 
-  if (!token || !currentUser || !workspace) {
+  if (!isAuthenticated || !currentUser || !workspace) {
     return (
       <>
         <AuthScreen

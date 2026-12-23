@@ -33,19 +33,23 @@ interface ActiveSession {
   fullName: string;
   username: string;
   unitName: string;
-  expiresAt: number;
+}
+
+interface PersistedSessionEntry {
+  userId: string;
+  createdAt: string;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'reports-store-v2.json');
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions-store.json');
+const MAX_SESSIONS_PER_USER = 25;
 const SUPABASE_REFRESH_TTL_MS = 5000;
-
-const sessions = new Map<string, ActiveSession>();
 
 let lastSyncedAt: string | null = null;
 let lastSyncError: string | null = null;
 let lastHydratedAt = 0;
+let sessionsHydratedFromSupabase = false;
 
 function getSupabaseCredentials(): { baseUrl: string; apiKey: string } | null {
   const rawUrl = (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
@@ -119,20 +123,102 @@ export function constantTimeEqualString(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function loadSessionsFromDisk(): Map<string, PersistedSessionEntry> {
+  const map = new Map<string, PersistedSessionEntry>();
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(SESSIONS_FILE)) {
+      const raw = fs.readFileSync(SESSIONS_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        for (const [tokenHash, entry] of Object.entries(parsed)) {
+          if (!/^[a-f0-9]{64}$/i.test(tokenHash) || !entry || typeof entry !== 'object') continue;
+          const rec = entry as Record<string, unknown>;
+          const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+          if (!userId) continue;
+          map.set(tokenHash, {
+            userId,
+            createdAt:
+              typeof rec.createdAt === 'string' && rec.createdAt
+                ? rec.createdAt
+                : new Date().toISOString(),
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Failed to read sessions store file:', err);
+  }
+  return map;
+}
+
+const sessions = loadSessionsFromDisk();
+
+function serializeSessions(): Record<string, PersistedSessionEntry> {
+  const obj: Record<string, PersistedSessionEntry> = {};
+  for (const [hash, entry] of sessions.entries()) {
+    obj[hash] = entry;
+  }
+  return obj;
+}
+
+function writeSessionsToDisk(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmpFile = `${SESSIONS_FILE}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(serializeSessions(), null, 2), 'utf8');
+    fs.renameSync(tmpFile, SESSIONS_FILE);
+  } catch (err) {
+    console.error('Failed to write sessions store file:', err);
+  }
+}
+
+export async function persistSessionsNow(): Promise<void> {
+  writeSessionsToDisk();
+  if (!isSupabaseConfigured()) return;
+  try {
+    await supabaseRequest('app_settings?on_conflict=id', 'app_settings', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        id: 'active_sessions',
+        app_title: 'sessions',
+        currency: 'v1',
+        social_links: serializeSessions(),
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } catch (err) {
+    console.error('Failed to mirror sessions to Supabase:', err instanceof Error ? err.message : err);
+  }
+}
+
 function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function pruneUserSessions(userId: string): void {
+  const owned: Array<[string, PersistedSessionEntry]> = [];
+  for (const [hash, entry] of sessions.entries()) {
+    if (entry.userId === userId) owned.push([hash, entry]);
+  }
+  if (owned.length <= MAX_SESSIONS_PER_USER) return;
+  owned.sort((a, b) => a[1].createdAt.localeCompare(b[1].createdAt));
+  const removeCount = owned.length - MAX_SESSIONS_PER_USER;
+  for (let i = 0; i < removeCount; i++) {
+    sessions.delete(owned[i][0]);
+  }
 }
 
 export function createSession(user: StoredUser): string {
   const rawToken = crypto.randomBytes(32).toString('hex');
   sessions.set(hashSessionToken(rawToken), {
     userId: user.id,
-    role: user.role,
-    fullName: user.fullName,
-    username: user.username,
-    unitName: user.unitName,
-    expiresAt: Date.now() + SESSION_TTL_MS,
+    createdAt: new Date().toISOString(),
   });
+  pruneUserSessions(user.id);
+  writeSessionsToDisk();
+  void persistSessionsNow();
   return rawToken;
 }
 
@@ -141,29 +227,42 @@ export function getSession(rawToken: string): ActiveSession | null {
   const key = hashSessionToken(rawToken);
   const sess = sessions.get(key);
   if (!sess) return null;
-  if (Date.now() > sess.expiresAt) {
-    sessions.delete(key);
-    return null;
-  }
   const latest = state.users.find((u) => u.id === sess.userId);
   if (!latest || !latest.active) {
     sessions.delete(key);
+    writeSessionsToDisk();
+    void persistSessionsNow();
     return null;
   }
-  sess.role = latest.role;
-  sess.fullName = latest.fullName;
-  sess.username = latest.username;
-  sess.unitName = latest.unitName;
-  return sess;
+  return {
+    userId: latest.id,
+    role: latest.role,
+    fullName: latest.fullName,
+    username: latest.username,
+    unitName: latest.unitName,
+  };
 }
 
 export function revokeSession(rawToken: string): void {
-  if (rawToken) sessions.delete(hashSessionToken(rawToken));
+  if (!rawToken) return;
+  const key = hashSessionToken(rawToken);
+  if (sessions.delete(key)) {
+    writeSessionsToDisk();
+    void persistSessionsNow();
+  }
 }
 
 export function revokeUserSessions(userId: string): void {
+  let removed = false;
   for (const [k, v] of sessions.entries()) {
-    if (v.userId === userId) sessions.delete(k);
+    if (v.userId === userId) {
+      sessions.delete(k);
+      removed = true;
+    }
+  }
+  if (removed) {
+    writeSessionsToDisk();
+    void persistSessionsNow();
   }
 }
 
@@ -647,10 +746,13 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
   if (!force && Date.now() - lastHydratedAt < SUPABASE_REFRESH_TTL_MS) return;
 
   try {
+    const settingsQuery = sessionsHydratedFromSupabase
+      ? 'app_settings?id=in.(default,latest_update)&select=*'
+      : 'app_settings?id=in.(default,latest_update,active_sessions)&select=*';
     const [usersRes, reportsRes, settingsRes, snapRes] = await Promise.all([
       supabaseRequest('app_users?select=*&order=created_at.asc', 'app_users'),
       supabaseRequest('meal_reports?select=*&order=report_date.desc,updated_at.desc', 'meal_reports'),
-      supabaseRequest('app_settings?id=in.(default,latest_update)&select=*', 'app_settings'),
+      supabaseRequest(settingsQuery, 'app_settings'),
       supabaseRequest('zaad_workspace_state?id=eq.meals_v2&select=payload,version,updated_at', 'zaad_workspace_state'),
     ]);
 
@@ -667,6 +769,30 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
     const remoteReports = reportRows.map(fromReportRow).filter((r): r is DailyReport => r !== null);
     const remoteSettingsRow = settingsRows.find((r) => r.id === 'default');
     const remoteUpdateRow = settingsRows.find((r) => r.id === 'latest_update');
+    const remoteSessionsRow = settingsRows.find((r) => r.id === 'active_sessions');
+    if (!sessionsHydratedFromSupabase) {
+      sessionsHydratedFromSupabase = true;
+      if (remoteSessionsRow?.social_links && typeof remoteSessionsRow.social_links === 'object') {
+        let mergedAny = false;
+        for (const [tokenHash, entry] of Object.entries(
+          remoteSessionsRow.social_links as Record<string, unknown>,
+        )) {
+          if (!/^[a-f0-9]{64}$/i.test(tokenHash) || !entry || typeof entry !== 'object') continue;
+          const rec = entry as Record<string, unknown>;
+          const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
+          if (!userId || sessions.has(tokenHash)) continue;
+          sessions.set(tokenHash, {
+            userId,
+            createdAt:
+              typeof rec.createdAt === 'string' && rec.createdAt
+                ? rec.createdAt
+                : new Date().toISOString(),
+          });
+          mergedAny = true;
+        }
+        if (mergedAny) writeSessionsToDisk();
+      }
+    }
     const snapPayload = snapRows[0]?.payload;
     const snapVersion = typeof snapRows[0]?.version === 'number' ? snapRows[0].version : 0;
 

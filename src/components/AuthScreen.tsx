@@ -54,7 +54,11 @@ export function AuthScreen({
 
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'taklufati-spa',
+        },
         body: JSON.stringify(body),
       });
       const data = (await res.json()) as {

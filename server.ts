@@ -27,6 +27,7 @@ import {
   hydrateFromSupabaseIfConfigured,
   isSupabaseConfigured,
   isValidRole,
+  persistSessionsNow,
   pushAllStateToSupabase,
   revokeSession,
   revokeUserSessions,
@@ -94,15 +95,90 @@ function sanitizeSocialUrl(val: unknown, isWhatsApp = false): string {
   return isSafeHttpUrl(raw) ? raw : '';
 }
 
-function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
+const SESSION_COOKIE_NAME = 'taklufati_session';
+const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 10; // 10 years (until explicit logout)
+
+function parseCookieHeader(cookieHeader: string | undefined, name: string): string {
+  if (!cookieHeader) return '';
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key !== name) continue;
+    const rawVal = part.slice(eqIdx + 1).trim();
+    try {
+      return decodeURIComponent(rawVal);
+    } catch {
+      return rawVal;
+    }
+  }
+  return '';
+}
+
+function setSessionCookie(res: Response, rawToken: string): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; Max-Age=${SESSION_COOKIE_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+function clearSessionCookie(res: Response): void {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+function isTrustedCookieOrigin(req: Request): boolean {
+  if (req.headers['x-requested-with'] === 'taklufati-spa') return true;
+  const originHeader = req.headers.origin;
+  if (typeof originHeader !== 'string' || !originHeader) return false;
+  try {
+    const originHost = new URL(originHeader).host.toLowerCase();
+    const forwardedHost =
+      typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim().toLowerCase()
+        : '';
+    const directHost = typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+    return Boolean(
+      (forwardedHost && originHost === forwardedHost) || (directHost && originHost === directHost),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractRequestToken(req: Request): { token: string; usedCookie: boolean } {
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
+  if (header && header.startsWith('Bearer ')) {
+    return { token: header.slice('Bearer '.length).trim(), usedCookie: false };
+  }
+  const cookieToken = parseCookieHeader(req.headers.cookie, SESSION_COOKIE_NAME);
+  if (cookieToken) {
+    return { token: cookieToken, usedCookie: true };
+  }
+  return { token: '', usedCookie: false };
+}
+
+function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
+  const { token, usedCookie } = extractRequestToken(req);
+  if (!token) {
     res.status(401).json({ error: 'يرجى تسجيل الدخول للمتابعة.' });
     return;
   }
-  const token = header.slice('Bearer '.length).trim();
+  const isMutation =
+    req.method === 'POST' ||
+    req.method === 'PUT' ||
+    req.method === 'PATCH' ||
+    req.method === 'DELETE';
+  if (usedCookie && isMutation && !isTrustedCookieOrigin(req)) {
+    res.status(403).json({ error: 'تم رفض الطلب لأسباب أمنية.' });
+    return;
+  }
   const sess = getSession(token);
   if (!sess) {
+    if (usedCookie) clearSessionCookie(res);
     res.status(401).json({ error: 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.' });
     return;
   }
@@ -129,6 +205,33 @@ app.get('/api/auth/status', async (_req, res) => {
     appTitle: state.settings.appTitle,
     cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
     latestUpdate: state.latestUpdate ?? null,
+  });
+});
+
+app.get('/api/auth/me', async (req: AuthRequest, res) => {
+  await hydrateFromSupabaseIfConfigured(false);
+  const { token, usedCookie } = extractRequestToken(req);
+  if (!token) {
+    res.status(401).json({ error: 'لا توجد جلسة نشطة.' });
+    return;
+  }
+  const sess = getSession(token);
+  if (!sess) {
+    if (usedCookie) clearSessionCookie(res);
+    res.status(401).json({ error: 'الجلسة غير صالحة.' });
+    return;
+  }
+  const user = getState().users.find((u) => u.id === sess.userId);
+  if (!user || !user.active) {
+    if (usedCookie) clearSessionCookie(res);
+    res.status(401).json({ error: 'الحساب غير متاح.' });
+    return;
+  }
+  // Refresh persistent cookie lifetime on every app open so active users stay signed in
+  if (usedCookie) setSessionCookie(res, token);
+  res.json({
+    user: sanitizeUser(user),
+    workspace: getScopedWorkspacePayload(user.id, user.role),
   });
 });
 
@@ -169,6 +272,8 @@ app.post('/api/auth/setup', async (req, res) => {
   admin.lastLoginAt = new Date().toISOString();
   const sync = await commitState({ userToUpsert: admin, syncSettings: true });
   const token = createSession(admin);
+  await persistSessionsNow();
+  setSessionCookie(res, token);
 
   res.status(201).json({
     token,
@@ -211,6 +316,8 @@ app.post('/api/auth/login', async (req, res) => {
     admin.lastLoginAt = new Date().toISOString();
     await commitState({ userToUpsert: admin });
     const token = createSession(admin);
+    await persistSessionsNow();
+    setSessionCookie(res, token);
     res.json({
       token,
       user: sanitizeUser(admin),
@@ -232,6 +339,8 @@ app.post('/api/auth/login', async (req, res) => {
   user.lastLoginAt = new Date().toISOString();
   await commitState({ userToUpsert: user });
   const token = createSession(user);
+  await persistSessionsNow();
+  setSessionCookie(res, token);
 
   res.json({
     token,
@@ -240,8 +349,17 @@ app.post('/api/auth/login', async (req, res) => {
   });
 });
 
-app.post('/api/auth/logout', requireAuth, (req: AuthRequest, res) => {
-  if (req.session) revokeSession(req.session.token);
+app.post('/api/auth/logout', async (req: AuthRequest, res) => {
+  const { token, usedCookie } = extractRequestToken(req);
+  if (usedCookie && !isTrustedCookieOrigin(req)) {
+    res.status(403).json({ error: 'تم رفض الطلب لأسباب أمنية.' });
+    return;
+  }
+  if (token) {
+    revokeSession(token);
+    await persistSessionsNow();
+  }
+  clearSessionCookie(res);
   res.json({ ok: true });
 });
 
@@ -276,6 +394,8 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res)
   // Revoke all previous sessions and issue a fresh rotated token for the current device
   revokeUserSessions(user.id);
   const newToken = createSession(user);
+  await persistSessionsNow();
+  setSessionCookie(res, newToken);
   const sync = await commitState({ userToUpsert: user });
 
   res.json({
@@ -626,7 +746,10 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
       return;
     }
     user.active = req.body.active;
-    if (!user.active) revokeUserSessions(user.id);
+    if (!user.active) {
+      revokeUserSessions(user.id);
+      await persistSessionsNow();
+    }
   }
   if (typeof req.body?.newPassword === 'string' && req.body.newPassword.length > 0) {
     if (req.body.newPassword.length < 6) {
@@ -637,6 +760,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
     user.passwordHash = hash;
     user.passwordSalt = salt;
     revokeUserSessions(user.id);
+    await persistSessionsNow();
   }
 
   // Keep owner metadata synchronized in their reports
@@ -675,6 +799,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthRe
   }
   const [removed] = state.users.splice(idx, 1);
   revokeUserSessions(removed.id);
+  await persistSessionsNow();
   const sync = await commitState({ deletedUserId: removed.id });
   res.json({
     ok: true,
