@@ -25,34 +25,56 @@ interface AggRow {
   key: string;
   label: string;
   breakfastAmt: number;
-  breakfastStudents: number;
+  breakfastCooked: number;
   breakfastServed: number;
+  breakfastStudents: number;
+  breakfastIngredients: string[];
   lunchAmt: number;
-  lunchStudents: number;
+  lunchCooked: number;
   lunchServed: number;
+  lunchStudents: number;
+  lunchIngredients: string[];
   dinnerAmt: number;
-  dinnerStudents: number;
+  dinnerCooked: number;
   dinnerServed: number;
+  dinnerStudents: number;
+  dinnerIngredients: string[];
   totalCooked: number;
   totalServed: number;
   totalStudents: number;
   totalAmount: number;
+  notes: string[];
+}
+
+function pushUniqueText(list: string[], value?: string) {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!clean) return;
+  if (!list.some((item) => item.toLowerCase() === clean.toLowerCase())) {
+    list.push(clean);
+  }
 }
 
 function addToAgg(target: AggRow, r: DailyReport) {
   target.breakfastAmt += r.breakfast.amount;
-  target.breakfastStudents += r.breakfast.studentCount;
+  target.breakfastCooked += r.breakfast.cookedMeals;
   target.breakfastServed += r.breakfast.servedMeals;
+  target.breakfastStudents += r.breakfast.studentCount;
+  pushUniqueText(target.breakfastIngredients, r.breakfast.ingredients);
   target.lunchAmt += r.lunch.amount;
-  target.lunchStudents += r.lunch.studentCount;
+  target.lunchCooked += r.lunch.cookedMeals;
   target.lunchServed += r.lunch.servedMeals;
+  target.lunchStudents += r.lunch.studentCount;
+  pushUniqueText(target.lunchIngredients, r.lunch.ingredients);
   target.dinnerAmt += r.dinner.amount;
-  target.dinnerStudents += r.dinner.studentCount;
+  target.dinnerCooked += r.dinner.cookedMeals;
   target.dinnerServed += r.dinner.servedMeals;
+  target.dinnerStudents += r.dinner.studentCount;
+  pushUniqueText(target.dinnerIngredients, r.dinner.ingredients);
   target.totalCooked += r.totalCooked;
   target.totalServed += r.totalServed;
   target.totalStudents += r.totalStudents;
   target.totalAmount += r.totalAmount;
+  pushUniqueText(target.notes, r.notes);
 }
 
 function emptyAgg(key: string, label: string): AggRow {
@@ -60,18 +82,25 @@ function emptyAgg(key: string, label: string): AggRow {
     key,
     label,
     breakfastAmt: 0,
-    breakfastStudents: 0,
+    breakfastCooked: 0,
     breakfastServed: 0,
+    breakfastStudents: 0,
+    breakfastIngredients: [],
     lunchAmt: 0,
-    lunchStudents: 0,
+    lunchCooked: 0,
     lunchServed: 0,
+    lunchStudents: 0,
+    lunchIngredients: [],
     dinnerAmt: 0,
-    dinnerStudents: 0,
+    dinnerCooked: 0,
     dinnerServed: 0,
+    dinnerStudents: 0,
+    dinnerIngredients: [],
     totalCooked: 0,
     totalServed: 0,
     totalStudents: 0,
     totalAmount: 0,
+    notes: [],
   };
 }
 
@@ -151,14 +180,17 @@ export function ReportsView({
     const g = emptyAgg('grand', isEn ? 'Grand Total' : 'المجموع العام');
     for (const row of rows) {
       g.breakfastAmt += row.breakfastAmt;
-      g.breakfastStudents += row.breakfastStudents;
+      g.breakfastCooked += row.breakfastCooked;
       g.breakfastServed += row.breakfastServed;
+      g.breakfastStudents += row.breakfastStudents;
       g.lunchAmt += row.lunchAmt;
-      g.lunchStudents += row.lunchStudents;
+      g.lunchCooked += row.lunchCooked;
       g.lunchServed += row.lunchServed;
+      g.lunchStudents += row.lunchStudents;
       g.dinnerAmt += row.dinnerAmt;
-      g.dinnerStudents += row.dinnerStudents;
+      g.dinnerCooked += row.dinnerCooked;
       g.dinnerServed += row.dinnerServed;
+      g.dinnerStudents += row.dinnerStudents;
       g.totalCooked += row.totalCooked;
       g.totalServed += row.totalServed;
       g.totalStudents += row.totalStudents;
@@ -167,7 +199,9 @@ export function ReportsView({
     return g;
   }, [rows, isEn]);
 
-  const avg = (amount: number, students: number) => (students > 0 ? amount / students : 0);
+  const avg = (amount: number, count: number) => (count > 0 ? amount / count : 0);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const joinIng = (list: string[]) => list.join(isEn ? ' | ' : ' · ');
 
   const activeOwnerLabel =
     isAdmin && selectedUserId !== 'all'
@@ -190,66 +224,114 @@ export function ReportsView({
         ? [
             'Period',
             `Breakfast (${currency})`,
+            'Breakfast / Cooked',
+            'Breakfast / Served',
             'Breakfast / Student',
+            'Breakfast Ingredients',
             `Lunch (${currency})`,
+            'Lunch / Cooked',
+            'Lunch / Served',
             'Lunch / Student',
+            'Lunch Ingredients',
             `Dinner (${currency})`,
+            'Dinner / Cooked',
+            'Dinner / Served',
             'Dinner / Student',
+            'Dinner Ingredients',
             'Cooked Meals',
             'Served Meals',
             'Total Students',
             `Total Amount (${currency})`,
+            'Avg Cost / Cooked',
+            'Avg Cost / Served',
             'Avg Cost / Student',
           ]
         : [
             'الفترة',
             `مبلغ الفطور (${currency})`,
-            'متوسط الفطور للطالب',
+            'الفطور / الوجبة المطهية',
+            'الفطور / الوجبة المقدمة',
+            'الفطور / الطالب',
+            'مكونات الفطور',
             `مبلغ الغداء (${currency})`,
-            'متوسط الغداء للطالب',
+            'الغداء / الوجبة المطهية',
+            'الغداء / الوجبة المقدمة',
+            'الغداء / الطالب',
+            'مكونات الغداء',
             `مبلغ العشاء (${currency})`,
-            'متوسط العشاء للطالب',
+            'العشاء / الوجبة المطهية',
+            'العشاء / الوجبة المقدمة',
+            'العشاء / الطالب',
+            'مكونات العشاء',
             'الوجبات المطهية',
             'الوجبات المقدمة',
             'إجمالي الطلبة',
             `المبلغ الإجمالي (${currency})`,
+            'متوسط الوجبة المطهية',
+            'متوسط الوجبة المقدمة',
             'متوسط تكلفة الطالب',
           ],
       [
         ...rows.map((r) => [
           r.label,
           r.breakfastAmt,
-          Math.round(avg(r.breakfastAmt, r.breakfastStudents) * 100) / 100,
+          round2(avg(r.breakfastAmt, r.breakfastCooked)),
+          round2(avg(r.breakfastAmt, r.breakfastServed)),
+          round2(avg(r.breakfastAmt, r.breakfastStudents)),
+          joinIng(r.breakfastIngredients),
           r.lunchAmt,
-          Math.round(avg(r.lunchAmt, r.lunchStudents) * 100) / 100,
+          round2(avg(r.lunchAmt, r.lunchCooked)),
+          round2(avg(r.lunchAmt, r.lunchServed)),
+          round2(avg(r.lunchAmt, r.lunchStudents)),
+          joinIng(r.lunchIngredients),
           r.dinnerAmt,
-          Math.round(avg(r.dinnerAmt, r.dinnerStudents) * 100) / 100,
+          round2(avg(r.dinnerAmt, r.dinnerCooked)),
+          round2(avg(r.dinnerAmt, r.dinnerServed)),
+          round2(avg(r.dinnerAmt, r.dinnerStudents)),
+          joinIng(r.dinnerIngredients),
           r.totalCooked,
           r.totalServed,
           r.totalStudents,
           r.totalAmount,
-          Math.round(avg(r.totalAmount, r.totalStudents) * 100) / 100,
+          round2(avg(r.totalAmount, r.totalCooked)),
+          round2(avg(r.totalAmount, r.totalServed)),
+          round2(avg(r.totalAmount, r.totalStudents)),
         ]),
         [
           grand.label,
           grand.breakfastAmt,
-          Math.round(avg(grand.breakfastAmt, grand.breakfastStudents) * 100) / 100,
+          round2(avg(grand.breakfastAmt, grand.breakfastCooked)),
+          round2(avg(grand.breakfastAmt, grand.breakfastServed)),
+          round2(avg(grand.breakfastAmt, grand.breakfastStudents)),
+          '',
           grand.lunchAmt,
-          Math.round(avg(grand.lunchAmt, grand.lunchStudents) * 100) / 100,
+          round2(avg(grand.lunchAmt, grand.lunchCooked)),
+          round2(avg(grand.lunchAmt, grand.lunchServed)),
+          round2(avg(grand.lunchAmt, grand.lunchStudents)),
+          '',
           grand.dinnerAmt,
-          Math.round(avg(grand.dinnerAmt, grand.dinnerStudents) * 100) / 100,
+          round2(avg(grand.dinnerAmt, grand.dinnerCooked)),
+          round2(avg(grand.dinnerAmt, grand.dinnerServed)),
+          round2(avg(grand.dinnerAmt, grand.dinnerStudents)),
+          '',
           grand.totalCooked,
           grand.totalServed,
           grand.totalStudents,
           grand.totalAmount,
-          Math.round(avg(grand.totalAmount, grand.totalStudents) * 100) / 100,
+          round2(avg(grand.totalAmount, grand.totalCooked)),
+          round2(avg(grand.totalAmount, grand.totalServed)),
+          round2(avg(grand.totalAmount, grand.totalStudents)),
         ],
       ],
     );
     onNotify(tr('تم حفظ وتصدير التقرير بصيغة CSV بنجاح.', 'Report exported as CSV successfully.'), 'ok');
   };
 
-  const perStudentSuffix = isEn ? '/student' : '/طالب';
+  const mealCostsLines = (amt: number, cooked: number, served: number, students: number) => [
+    `${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), currency)}`,
+    `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), currency)}`,
+    `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), currency)}`,
+  ];
 
   const buildPrintPayload = (): PrintReportInput => ({
     lang,
@@ -261,35 +343,60 @@ export function ReportsView({
         label: tr('فطور الصباح', 'Breakfast'),
         value: formatMoney(grand.breakfastAmt, currency),
         sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}`,
+        extraLines: [
+          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastCooked), currency)}`,
+          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastServed), currency)}`,
+        ],
       },
       {
         label: tr('وجبة الغداء', 'Lunch'),
         value: formatMoney(grand.lunchAmt, currency),
         sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}`,
+        extraLines: [
+          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchCooked), currency)}`,
+          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchServed), currency)}`,
+        ],
       },
       {
         label: tr('وجبة العشاء', 'Dinner'),
         value: formatMoney(grand.dinnerAmt, currency),
         sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}`,
+        extraLines: [
+          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerCooked), currency)}`,
+          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerServed), currency)}`,
+        ],
       },
       {
         label: tr('المجموع العام', 'Grand Total'),
         value: formatMoney(grand.totalAmount, currency),
         sub: `${tr('متوسط الطالب:', 'Avg/student:')} ${formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}`,
+        extraLines: [
+          `${tr('متوسط المطهية:', 'Avg/cooked:')} ${formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}`,
+          `${tr('متوسط المقدمة:', 'Avg/served:')} ${formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}`,
+        ],
       },
     ],
     rows: rows.map((r) => ({
       label: r.label,
       breakfastText: formatMoney(r.breakfastAmt, currency),
-      breakfastSub: `${formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}${perStudentSuffix}`,
+      breakfastSub: `${r.breakfastServed}/${r.breakfastCooked} · ${r.breakfastStudents} ${tr('طالب', 'st.')}`,
+      breakfastCosts: mealCostsLines(r.breakfastAmt, r.breakfastCooked, r.breakfastServed, r.breakfastStudents),
+      breakfastIngredients: joinIng(r.breakfastIngredients),
       lunchText: formatMoney(r.lunchAmt, currency),
-      lunchSub: `${formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}${perStudentSuffix}`,
+      lunchSub: `${r.lunchServed}/${r.lunchCooked} · ${r.lunchStudents} ${tr('طالب', 'st.')}`,
+      lunchCosts: mealCostsLines(r.lunchAmt, r.lunchCooked, r.lunchServed, r.lunchStudents),
+      lunchIngredients: joinIng(r.lunchIngredients),
       dinnerText: formatMoney(r.dinnerAmt, currency),
-      dinnerSub: `${formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}${perStudentSuffix}`,
+      dinnerSub: `${r.dinnerServed}/${r.dinnerCooked} · ${r.dinnerStudents} ${tr('طالب', 'st.')}`,
+      dinnerCosts: mealCostsLines(r.dinnerAmt, r.dinnerCooked, r.dinnerServed, r.dinnerStudents),
+      dinnerIngredients: joinIng(r.dinnerIngredients),
       cookedServed: `${r.totalCooked} / ${r.totalServed}`,
       students: String(r.totalStudents),
       totalAmount: formatMoney(r.totalAmount, currency),
+      avgCookedCost: formatMoney(avg(r.totalAmount, r.totalCooked), currency),
+      avgServedCost: formatMoney(avg(r.totalAmount, r.totalServed), currency),
       avgCost: formatMoney(avg(r.totalAmount, r.totalStudents), currency),
+      notes: tab === 'daily' ? joinIng(r.notes) : '',
     })),
     grandRow:
       rows.length > 0
@@ -297,13 +404,18 @@ export function ReportsView({
             label: grand.label,
             breakfastText: formatMoney(grand.breakfastAmt, currency),
             breakfastSub: '',
+            breakfastCosts: mealCostsLines(grand.breakfastAmt, grand.breakfastCooked, grand.breakfastServed, grand.breakfastStudents),
             lunchText: formatMoney(grand.lunchAmt, currency),
             lunchSub: '',
+            lunchCosts: mealCostsLines(grand.lunchAmt, grand.lunchCooked, grand.lunchServed, grand.lunchStudents),
             dinnerText: formatMoney(grand.dinnerAmt, currency),
             dinnerSub: '',
+            dinnerCosts: mealCostsLines(grand.dinnerAmt, grand.dinnerCooked, grand.dinnerServed, grand.dinnerStudents),
             cookedServed: `${grand.totalCooked} / ${grand.totalServed}`,
             students: String(grand.totalStudents),
             totalAmount: formatMoney(grand.totalAmount, currency),
+            avgCookedCost: formatMoney(avg(grand.totalAmount, grand.totalCooked), currency),
+            avgServedCost: formatMoney(avg(grand.totalAmount, grand.totalServed), currency),
             avgCost: formatMoney(avg(grand.totalAmount, grand.totalStudents), currency),
           }
         : null,
@@ -473,36 +585,44 @@ export function ReportsView({
           <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.breakfastAmt, currency)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}
-          </p>
+          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastCooked), currency)}</span></p>
+            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastServed), currency)}</span></p>
+            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}</span></p>
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500">{tr('وجبة الغداء', 'Lunch')}</p>
           <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.lunchAmt, currency)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}
-          </p>
+          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchCooked), currency)}</span></p>
+            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchServed), currency)}</span></p>
+            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}</span></p>
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500">{tr('وجبة العشاء', 'Dinner')}</p>
           <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.dinnerAmt, currency)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}
-          </p>
+          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerCooked), currency)}</span></p>
+            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerServed), currency)}</span></p>
+            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}</span></p>
+          </div>
         </div>
         <div className="rounded-xl border border-teal-700/25 bg-teal-50/60 dark:bg-teal-950/30 p-4">
           <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">{tr('المجموع العام', 'Grand Total')}</p>
           <p className={`mt-1.5 font-num text-xl font-bold text-teal-800 dark:text-teal-300 ${alignClass}`}>
             {formatMoney(grand.totalAmount, currency)}
           </p>
-          <p className="mt-1 text-xs text-teal-700 dark:text-teal-400">
-            {tr('متوسط الطالب:', 'Avg/student:')} {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
-          </p>
+          <div className="mt-1.5 space-y-0.5 text-[11px] text-teal-800/80 dark:text-teal-300/80">
+            <p>{tr('متوسط المطهية:', 'Avg/cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span></p>
+            <p>{tr('متوسط المقدمة:', 'Avg/served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span></p>
+            <p className="font-bold text-teal-800 dark:text-teal-200">{tr('متوسط الطالب:', 'Avg/student:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span></p>
+          </div>
         </div>
       </section>
 
@@ -519,27 +639,40 @@ export function ReportsView({
                 <th className="py-3 px-4 whitespace-nowrap">{tr('المطهية / المقدمة', 'Cooked / Served')}</th>
                 <th className="py-3 px-4 whitespace-nowrap">{tr('الطلبة', 'Students')}</th>
                 <th className="py-3 px-4 whitespace-nowrap">{tr('الإجمالي', 'Total')}</th>
-                <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('تكلفة الطالب', 'Cost / Student')}</th>
+                <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('متوسط التكلفة', 'Avg. Costs')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {rows.map((r) => (
-                <tr key={r.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <tr key={r.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top">
                   <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                    {r.label}
+                    <p>{r.label}</p>
+                    {tab === 'daily' && r.notes.length > 0 && (
+                      <p className="mt-1 text-[10.5px] font-normal text-slate-500 dark:text-slate-400 max-w-[160px] whitespace-normal break-words">
+                        {joinIng(r.notes)}
+                      </p>
+                    )}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold">{formatMoney(r.breakfastAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}{perStudentSuffix}</p>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold">{formatMoney(r.lunchAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}{perStudentSuffix}</p>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold">{formatMoney(r.dinnerAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}{perStudentSuffix}</p>
-                  </td>
+                  {([
+                    { amt: r.breakfastAmt, cooked: r.breakfastCooked, served: r.breakfastServed, students: r.breakfastStudents, ing: r.breakfastIngredients },
+                    { amt: r.lunchAmt, cooked: r.lunchCooked, served: r.lunchServed, students: r.lunchStudents, ing: r.lunchIngredients },
+                    { amt: r.dinnerAmt, cooked: r.dinnerCooked, served: r.dinnerServed, students: r.dinnerStudents, ing: r.dinnerIngredients },
+                  ] as const).map((m, idx) => (
+                    <td key={idx} className="py-3 px-4 text-xs min-w-[175px] max-w-[230px]">
+                      <p className="font-num font-bold text-slate-900 dark:text-white">{formatMoney(m.amt, currency)}</p>
+                      <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <p>{tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
+                        <p>{tr('مقدمة:', 'Served:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
+                        <p>{tr('طالب:', 'Student:')} <span className="font-num font-semibold text-teal-700 dark:text-teal-400">{formatMoney(avg(m.amt, m.students), currency)}</span></p>
+                      </div>
+                      {m.ing.length > 0 && (
+                        <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">{tr('المكونات:', 'Ingredients:')}</span>{' '}
+                          {joinIng(m.ing)}
+                        </p>
+                      )}
+                    </td>
+                  ))}
                   <td className={`py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 ${alignClass} whitespace-nowrap`}>
                     {r.totalCooked} / {r.totalServed}
                   </td>
@@ -549,17 +682,38 @@ export function ReportsView({
                   <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${alignClass} whitespace-nowrap`}>
                     {formatMoney(r.totalAmount, currency)}
                   </td>
-                  <td className={`py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 ${endAlignClass} whitespace-nowrap`}>
-                    {formatMoney(avg(r.totalAmount, r.totalStudents), currency)}
+                  <td className={`py-3 px-4 text-[11px] whitespace-nowrap ${endAlignClass}`}>
+                    <div className="space-y-0.5">
+                      <p className="text-slate-500 dark:text-slate-400">
+                        {tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalCooked), currency)}</span>
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400">
+                        {tr('مقدمة:', 'Served:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalServed), currency)}</span>
+                      </p>
+                      <p className="font-bold text-teal-700 dark:text-teal-400">
+                        {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(r.totalAmount, r.totalStudents), currency)}</span>
+                      </p>
+                    </div>
                   </td>
                 </tr>
               ))}
               {rows.length > 0 && (
-                <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700">
+                <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700 align-top">
                   <td className="py-3.5 px-4 text-slate-900 dark:text-white">{grand.label}</td>
-                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.breakfastAmt, currency)}</td>
-                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.lunchAmt, currency)}</td>
-                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.dinnerAmt, currency)}</td>
+                  {([
+                    { amt: grand.breakfastAmt, cooked: grand.breakfastCooked, served: grand.breakfastServed, students: grand.breakfastStudents },
+                    { amt: grand.lunchAmt, cooked: grand.lunchCooked, served: grand.lunchServed, students: grand.lunchStudents },
+                    { amt: grand.dinnerAmt, cooked: grand.dinnerCooked, served: grand.dinnerServed, students: grand.dinnerStudents },
+                  ] as const).map((m, idx) => (
+                    <td key={idx} className={`py-3.5 px-4 text-xs ${alignClass}`}>
+                      <p className="font-num font-bold">{formatMoney(m.amt, currency)}</p>
+                      <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                        <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
+                        <p>{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
+                        <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(m.amt, m.students), currency)}</span></p>
+                      </div>
+                    </td>
+                  ))}
                   <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>
                     {grand.totalCooked} / {grand.totalServed}
                   </td>
@@ -567,8 +721,18 @@ export function ReportsView({
                   <td className={`py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 ${alignClass}`}>
                     {formatMoney(grand.totalAmount, currency)}
                   </td>
-                  <td className={`py-3.5 px-4 font-num text-xs text-teal-700 dark:text-teal-400 ${endAlignClass}`}>
-                    {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
+                  <td className={`py-3.5 px-4 text-[11px] whitespace-nowrap ${endAlignClass}`}>
+                    <div className="space-y-0.5">
+                      <p className="text-slate-600 dark:text-slate-400 font-medium">
+                        {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span>
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-400 font-medium">
+                        {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span>
+                      </p>
+                      <p className="text-teal-700 dark:text-teal-400 font-bold">
+                        {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span>
+                      </p>
+                    </div>
                   </td>
                 </tr>
               )}

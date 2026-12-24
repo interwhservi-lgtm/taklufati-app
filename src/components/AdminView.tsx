@@ -1,9 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   Cloud,
+  Download,
   Edit3,
+  FileText,
   KeyRound,
+  Printer,
   RefreshCw,
   Send,
   Sparkles,
@@ -19,19 +23,27 @@ import {
   type UserPublic,
   type UserRole,
 } from '../types.ts';
-import { formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
+import { downloadCSV, formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
 import {
   getDisplayCurrency,
   getRoleDescription,
   getRoleLabel,
   useLanguage,
 } from '../lib/i18n.tsx';
+import {
+  buildPrintableReportHtml,
+  downloadPrintableHtml,
+  printReportDocument,
+  type PrintReportInput,
+} from '../lib/printReport.ts';
+import { PrintableReportSheet } from './PrintableReportSheet.tsx';
 import { splitUpdateNotes } from './AppUpdateBanner.tsx';
 
 interface AdminViewProps {
   users: UserPublic[];
   reports: DailyReport[];
   settings: AppSettings;
+  appTitle?: string;
   latestUpdate?: AppReleaseUpdate | null;
   cloudProvider: 'supabase' | 'local';
   cloudSync?: CloudSyncStatus;
@@ -47,6 +59,7 @@ export function AdminView({
   users,
   reports,
   settings,
+  appTitle,
   latestUpdate = null,
   cloudProvider,
   cloudSync,
@@ -91,6 +104,321 @@ export function AdminView({
     if (userFilter === 'all') return reports;
     return reports.filter((r) => r.ownerId === userFilter);
   }, [reports, userFilter]);
+
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    if (subTab !== 'reports') return;
+    document.body.classList.add('has-print-sheet');
+    const onBeforePrint = () => setPrintedAt(new Date());
+    window.addEventListener('beforeprint', onBeforePrint);
+    return () => {
+      document.body.classList.remove('has-print-sheet');
+      window.removeEventListener('beforeprint', onBeforePrint);
+    };
+  }, [subTab]);
+
+  const avg = (amount: number, count: number) => (count > 0 ? amount / count : 0);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  const adminTotals = useMemo(() => {
+    const t = {
+      bfAmt: 0,
+      bfCooked: 0,
+      bfServed: 0,
+      bfStudents: 0,
+      luAmt: 0,
+      luCooked: 0,
+      luServed: 0,
+      luStudents: 0,
+      dnAmt: 0,
+      dnCooked: 0,
+      dnServed: 0,
+      dnStudents: 0,
+      totalCooked: 0,
+      totalServed: 0,
+      totalStudents: 0,
+      totalAmount: 0,
+    };
+    for (const r of filteredReports) {
+      t.bfAmt += r.breakfast.amount;
+      t.bfCooked += r.breakfast.cookedMeals;
+      t.bfServed += r.breakfast.servedMeals;
+      t.bfStudents += r.breakfast.studentCount;
+      t.luAmt += r.lunch.amount;
+      t.luCooked += r.lunch.cookedMeals;
+      t.luServed += r.lunch.servedMeals;
+      t.luStudents += r.lunch.studentCount;
+      t.dnAmt += r.dinner.amount;
+      t.dnCooked += r.dinner.cookedMeals;
+      t.dnServed += r.dinner.servedMeals;
+      t.dnStudents += r.dinner.studentCount;
+      t.totalCooked += r.totalCooked;
+      t.totalServed += r.totalServed;
+      t.totalStudents += r.totalStudents;
+      t.totalAmount += r.totalAmount;
+    }
+    return t;
+  }, [filteredReports]);
+
+  const adminOwnerLabel =
+    userFilter !== 'all'
+      ? users.find((u) => u.id === userFilter)?.fullName ?? tr('مستخدم', 'User')
+      : tr('جميع المستخدمين والوحدات', 'All users and units');
+
+  const adminPrintPayload: PrintReportInput = useMemo(() => {
+    const costsLines = (m: {
+      costPerCooked: number;
+      costPerServed: number;
+      costPerStudent: number;
+    }) => [
+      `${tr('مطهية:', 'Cooked:')} ${formatMoney(m.costPerCooked, displayCurrency)}`,
+      `${tr('مقدمة:', 'Served:')} ${formatMoney(m.costPerServed, displayCurrency)}`,
+      `${tr('طالب:', 'Student:')} ${formatMoney(m.costPerStudent, displayCurrency)}`,
+    ];
+    const aggCostsLines = (amt: number, cooked: number, served: number, students: number) => [
+      `${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), displayCurrency)}`,
+      `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), displayCurrency)}`,
+      `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), displayCurrency)}`,
+    ];
+    return {
+      lang,
+      appTitle: appTitle || settings.appTitle,
+      periodTitle: tr('تقرير المدير الشامل لجميع الوجبات', 'Admin All-Users Meal Cost Report'),
+      ownerLabel: adminOwnerLabel,
+      summaryCards: [
+        {
+          label: tr('فطور الصباح', 'Breakfast'),
+          value: formatMoney(adminTotals.bfAmt, displayCurrency),
+          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfStudents), displayCurrency)}`,
+          extraLines: [
+            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfCooked), displayCurrency)}`,
+            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfServed), displayCurrency)}`,
+          ],
+        },
+        {
+          label: tr('وجبة الغداء', 'Lunch'),
+          value: formatMoney(adminTotals.luAmt, displayCurrency),
+          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luStudents), displayCurrency)}`,
+          extraLines: [
+            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luCooked), displayCurrency)}`,
+            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luServed), displayCurrency)}`,
+          ],
+        },
+        {
+          label: tr('وجبة العشاء', 'Dinner'),
+          value: formatMoney(adminTotals.dnAmt, displayCurrency),
+          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnStudents), displayCurrency)}`,
+          extraLines: [
+            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnCooked), displayCurrency)}`,
+            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnServed), displayCurrency)}`,
+          ],
+        },
+        {
+          label: tr('المجموع العام', 'Grand Total'),
+          value: formatMoney(adminTotals.totalAmount, displayCurrency),
+          sub: `${tr('متوسط الطالب:', 'Avg/student:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency)}`,
+          extraLines: [
+            `${tr('متوسط المطهية:', 'Avg/cooked:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency)}`,
+            `${tr('متوسط المقدمة:', 'Avg/served:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency)}`,
+          ],
+        },
+      ],
+      rows: filteredReports.map((r) => ({
+        label: formatDateArabic(r.date, lang),
+        subLabel: `${r.ownerName} — ${r.unitName}`,
+        breakfastText: formatMoney(r.breakfast.amount, displayCurrency),
+        breakfastSub: `${r.breakfast.servedMeals}/${r.breakfast.cookedMeals} · ${r.breakfast.studentCount} ${tr('طالب', 'st.')}`,
+        breakfastCosts: costsLines(r.breakfast),
+        breakfastIngredients: r.breakfast.ingredients,
+        lunchText: formatMoney(r.lunch.amount, displayCurrency),
+        lunchSub: `${r.lunch.servedMeals}/${r.lunch.cookedMeals} · ${r.lunch.studentCount} ${tr('طالب', 'st.')}`,
+        lunchCosts: costsLines(r.lunch),
+        lunchIngredients: r.lunch.ingredients,
+        dinnerText: formatMoney(r.dinner.amount, displayCurrency),
+        dinnerSub: `${r.dinner.servedMeals}/${r.dinner.cookedMeals} · ${r.dinner.studentCount} ${tr('طالب', 'st.')}`,
+        dinnerCosts: costsLines(r.dinner),
+        dinnerIngredients: r.dinner.ingredients,
+        cookedServed: `${r.totalCooked} / ${r.totalServed}`,
+        students: String(r.totalStudents),
+        totalAmount: formatMoney(r.totalAmount, displayCurrency),
+        avgCookedCost: formatMoney(r.avgCostPerCooked, displayCurrency),
+        avgServedCost: formatMoney(r.avgCostPerServed, displayCurrency),
+        avgCost: formatMoney(r.avgCostPerStudent, displayCurrency),
+        notes: r.notes,
+      })),
+      grandRow:
+        filteredReports.length > 0
+          ? {
+              label: tr('المجموع العام', 'Grand Total'),
+              breakfastText: formatMoney(adminTotals.bfAmt, displayCurrency),
+              breakfastSub: '',
+              breakfastCosts: aggCostsLines(adminTotals.bfAmt, adminTotals.bfCooked, adminTotals.bfServed, adminTotals.bfStudents),
+              lunchText: formatMoney(adminTotals.luAmt, displayCurrency),
+              lunchSub: '',
+              lunchCosts: aggCostsLines(adminTotals.luAmt, adminTotals.luCooked, adminTotals.luServed, adminTotals.luStudents),
+              dinnerText: formatMoney(adminTotals.dnAmt, displayCurrency),
+              dinnerSub: '',
+              dinnerCosts: aggCostsLines(adminTotals.dnAmt, adminTotals.dnCooked, adminTotals.dnServed, adminTotals.dnStudents),
+              cookedServed: `${adminTotals.totalCooked} / ${adminTotals.totalServed}`,
+              students: String(adminTotals.totalStudents),
+              totalAmount: formatMoney(adminTotals.totalAmount, displayCurrency),
+              avgCookedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency),
+              avgServedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency),
+              avgCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency),
+            }
+          : null,
+    };
+  }, [filteredReports, adminTotals, adminOwnerLabel, appTitle, settings.appTitle, displayCurrency, lang, tr]);
+
+  const handleAdminExportCsv = () => {
+    downloadCSV(
+      'taklufati-admin-all-reports.csv',
+      lang === 'en'
+        ? [
+            'User',
+            'Unit',
+            'Date',
+            `Breakfast (${displayCurrency})`,
+            'Breakfast / Cooked',
+            'Breakfast / Served',
+            'Breakfast / Student',
+            'Breakfast Ingredients',
+            `Lunch (${displayCurrency})`,
+            'Lunch / Cooked',
+            'Lunch / Served',
+            'Lunch / Student',
+            'Lunch Ingredients',
+            `Dinner (${displayCurrency})`,
+            'Dinner / Cooked',
+            'Dinner / Served',
+            'Dinner / Student',
+            'Dinner Ingredients',
+            'Cooked Meals',
+            'Served Meals',
+            'Total Students',
+            `Total Amount (${displayCurrency})`,
+            'Avg / Cooked',
+            'Avg / Served',
+            'Avg / Student',
+            'Notes',
+          ]
+        : [
+            'المستخدم',
+            'الوحدة',
+            'التاريخ',
+            `مبلغ الفطور (${displayCurrency})`,
+            'الفطور / الوجبة المطهية',
+            'الفطور / الوجبة المقدمة',
+            'الفطور / الطالب',
+            'مكونات الفطور',
+            `مبلغ الغداء (${displayCurrency})`,
+            'الغداء / الوجبة المطهية',
+            'الغداء / الوجبة المقدمة',
+            'الغداء / الطالب',
+            'مكونات الغداء',
+            `مبلغ العشاء (${displayCurrency})`,
+            'العشاء / الوجبة المطهية',
+            'العشاء / الوجبة المقدمة',
+            'العشاء / الطالب',
+            'مكونات العشاء',
+            'الوجبات المطهية',
+            'الوجبات المقدمة',
+            'إجمالي الطلبة',
+            `المبلغ الكلي (${displayCurrency})`,
+            'متوسط الوجبة المطهية',
+            'متوسط الوجبة المقدمة',
+            'متوسط تكلفة الطالب',
+            'ملاحظات',
+          ],
+      [
+        ...filteredReports.map((r) => [
+          r.ownerName,
+          r.unitName,
+          r.date,
+          r.breakfast.amount,
+          r.breakfast.costPerCooked,
+          r.breakfast.costPerServed,
+          r.breakfast.costPerStudent,
+          r.breakfast.ingredients,
+          r.lunch.amount,
+          r.lunch.costPerCooked,
+          r.lunch.costPerServed,
+          r.lunch.costPerStudent,
+          r.lunch.ingredients,
+          r.dinner.amount,
+          r.dinner.costPerCooked,
+          r.dinner.costPerServed,
+          r.dinner.costPerStudent,
+          r.dinner.ingredients,
+          r.totalCooked,
+          r.totalServed,
+          r.totalStudents,
+          r.totalAmount,
+          r.avgCostPerCooked,
+          r.avgCostPerServed,
+          r.avgCostPerStudent,
+          r.notes,
+        ]),
+        [
+          tr('المجموع العام', 'Grand Total'),
+          '',
+          '',
+          adminTotals.bfAmt,
+          round2(avg(adminTotals.bfAmt, adminTotals.bfCooked)),
+          round2(avg(adminTotals.bfAmt, adminTotals.bfServed)),
+          round2(avg(adminTotals.bfAmt, adminTotals.bfStudents)),
+          '',
+          adminTotals.luAmt,
+          round2(avg(adminTotals.luAmt, adminTotals.luCooked)),
+          round2(avg(adminTotals.luAmt, adminTotals.luServed)),
+          round2(avg(adminTotals.luAmt, adminTotals.luStudents)),
+          '',
+          adminTotals.dnAmt,
+          round2(avg(adminTotals.dnAmt, adminTotals.dnCooked)),
+          round2(avg(adminTotals.dnAmt, adminTotals.dnServed)),
+          round2(avg(adminTotals.dnAmt, adminTotals.dnStudents)),
+          '',
+          adminTotals.totalCooked,
+          adminTotals.totalServed,
+          adminTotals.totalStudents,
+          adminTotals.totalAmount,
+          round2(avg(adminTotals.totalAmount, adminTotals.totalCooked)),
+          round2(avg(adminTotals.totalAmount, adminTotals.totalServed)),
+          round2(avg(adminTotals.totalAmount, adminTotals.totalStudents)),
+          '',
+        ],
+      ],
+    );
+    onNotify(tr('تم حفظ وتصدير تقارير الجميع بصيغة CSV.', 'Exported all reports as CSV.'), 'ok');
+  };
+
+  const handleAdminPrint = () => {
+    setPrintedAt(new Date());
+    setShowPrintPreview(true);
+    const result = printReportDocument(adminPrintPayload);
+    if (result === 'downloaded') {
+      onNotify(
+        tr(
+          'تم تنزيل نسخة جاهزة للطباعة (HTML) بشعار التطبيق والتاريخ والوقت.',
+          'Downloaded a print-ready HTML copy with logo, date, and time.',
+        ),
+        'ok',
+      );
+    }
+  };
+
+  const handleAdminDownloadPrintable = () => {
+    downloadPrintableHtml(buildPrintableReportHtml(adminPrintPayload), 'taklufati-admin-reports');
+    onNotify(
+      tr(
+        'تم حفظ نسخة تقارير المدير الجاهزة للطباعة.',
+        'Saved print-ready copy of admin reports.',
+      ),
+      'ok',
+    );
+  };
 
   const openCreateUser = () => {
     setEditingUser(null);
@@ -534,25 +862,59 @@ export function AdminView({
       {/* ALL USERS REPORTS TAB */}
       {subTab === 'reports' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div id="taklufati-print-root">
+                <PrintableReportSheet data={adminPrintPayload} printedAt={printedAt} lang={lang} />
+              </div>,
+              document.body,
+            )}
+
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {tr(
-                'يمكنك مراجعة وتعديل أو حذف تقرير أي أمين مخزني أو رئيس مصلحة.',
-                'Review, edit, or delete any storekeeper or department head report.',
+                'يمكنك مراجعة وطباعة وتعديل أو حذف تقرير أي أمين مخزني أو رئيس مصلحة مع كافة التكاليف ومكونات الوجبات.',
+                'Review, print, edit, or delete any user report with all costs and meal ingredients.',
               )}
             </p>
-            <select
-              value={userFilter}
-              onChange={(e) => setUserFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-            >
-              <option value="all">{tr('جميع المستخدمين', 'All Users')}</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.fullName} — {u.unitName}
-                </option>
-              ))}
-            </select>
+            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+              <select
+                value={userFilter}
+                onChange={(e) => setUserFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+              >
+                <option value="all">{tr('جميع المستخدمين', 'All Users')}</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} — {u.unitName}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleAdminExportCsv}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
+              >
+                <Download className="h-4 w-4" />
+                <span>CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminDownloadPrintable}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
+              >
+                <FileText className="h-4 w-4" />
+                <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminPrint}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[40px]"
+              >
+                <Printer className="h-4 w-4" />
+                <span>{tr('طباعة التقارير', 'Print Reports')}</span>
+              </button>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
@@ -566,30 +928,86 @@ export function AdminView({
                     <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء', 'Lunch')}</th>
                     <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء', 'Dinner')}</th>
                     <th className="py-3 px-4 whitespace-nowrap">{tr('المبلغ الكلي', 'Total Amount')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('متوسط التكلفة', 'Avg. Costs')}</th>
                     <th className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>{tr('تعديل / حذف', 'Edit / Delete')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredReports.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                    <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top">
                       <td className="py-3 px-4 whitespace-nowrap">
                         <p className="font-semibold text-slate-900 dark:text-white">{r.ownerName}</p>
                         <p className="text-[11px] text-slate-500">{r.unitName} · {r.ownerUsername}</p>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {formatDateArabic(r.date, lang)}
+                        <p className="font-semibold">{formatDateArabic(r.date, lang)}</p>
+                        <p className="text-[10.5px] font-num text-slate-400">{r.date}</p>
+                        {r.notes && (
+                          <p className="mt-1 text-[10.5px] text-slate-500 max-w-[140px] whitespace-normal break-words">
+                            {r.notes}
+                          </p>
+                        )}
                       </td>
-                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
-                        {formatMoney(r.breakfast.costPerStudent, displayCurrency)}
-                      </td>
-                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
-                        {formatMoney(r.lunch.costPerStudent, displayCurrency)}
-                      </td>
-                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
-                        {formatMoney(r.dinner.costPerStudent, displayCurrency)}
-                      </td>
+                      {([r.breakfast, r.lunch, r.dinner] as const).map((meal, idx) => (
+                        <td key={idx} className="py-3 px-4 text-xs min-w-[170px] max-w-[225px]">
+                          <p className="font-num font-bold text-slate-900 dark:text-white">
+                            {formatMoney(meal.amount, displayCurrency)}
+                          </p>
+                          <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                            <p>
+                              {tr('مطهية:', 'Cooked:')}{' '}
+                              <span className="font-num text-slate-800 dark:text-slate-200">
+                                {formatMoney(meal.costPerCooked, displayCurrency)}
+                              </span>
+                            </p>
+                            <p>
+                              {tr('مقدمة:', 'Served:')}{' '}
+                              <span className="font-num text-slate-800 dark:text-slate-200">
+                                {formatMoney(meal.costPerServed, displayCurrency)}
+                              </span>
+                            </p>
+                            <p>
+                              {tr('طالب:', 'Student:')}{' '}
+                              <span className="font-num font-semibold text-teal-700 dark:text-teal-400">
+                                {formatMoney(meal.costPerStudent, displayCurrency)}
+                              </span>
+                            </p>
+                            <p className="text-[10.5px] text-slate-500">
+                              {meal.servedMeals}/{meal.cookedMeals} · {meal.studentCount} {tr('طالب', 'st.')}
+                            </p>
+                          </div>
+                          {meal.ingredients && (
+                            <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
+                              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                {tr('المكونات:', 'Ingredients:')}
+                              </span>{' '}
+                              {meal.ingredients}
+                            </p>
+                          )}
+                        </td>
+                      ))}
                       <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${startAlign} whitespace-nowrap`}>
                         {formatMoney(r.totalAmount, displayCurrency)}
+                      </td>
+                      <td className={`py-3 px-4 text-[11px] whitespace-nowrap ${startAlign}`}>
+                        <div className="space-y-0.5">
+                          <p className="text-slate-600 dark:text-slate-400">
+                            {tr('مطهية:', 'Cooked:')}{' '}
+                            <span className="font-num text-slate-800 dark:text-slate-200">
+                              {formatMoney(r.avgCostPerCooked, displayCurrency)}
+                            </span>
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-400">
+                            {tr('مقدمة:', 'Served:')}{' '}
+                            <span className="font-num text-slate-800 dark:text-slate-200">
+                              {formatMoney(r.avgCostPerServed, displayCurrency)}
+                            </span>
+                          </p>
+                          <p className="font-bold text-teal-700 dark:text-teal-400">
+                            {tr('طالب:', 'Student:')}{' '}
+                            <span className="font-num">{formatMoney(r.avgCostPerStudent, displayCurrency)}</span>
+                          </p>
+                        </div>
                       </td>
                       <td className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>
                         <div className="inline-flex items-center gap-1">
@@ -613,9 +1031,47 @@ export function AdminView({
                       </td>
                     </tr>
                   ))}
+                  {filteredReports.length > 0 && (
+                    <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700 align-top">
+                      <td colSpan={2} className="py-3.5 px-4 text-slate-900 dark:text-white">
+                        {tr('المجموع العام', 'Grand Total')}
+                      </td>
+                      {([
+                        { amt: adminTotals.bfAmt, cooked: adminTotals.bfCooked, served: adminTotals.bfServed, students: adminTotals.bfStudents },
+                        { amt: adminTotals.luAmt, cooked: adminTotals.luCooked, served: adminTotals.luServed, students: adminTotals.luStudents },
+                        { amt: adminTotals.dnAmt, cooked: adminTotals.dnCooked, served: adminTotals.dnServed, students: adminTotals.dnStudents },
+                      ] as const).map((m, idx) => (
+                        <td key={idx} className={`py-3.5 px-4 text-xs ${startAlign}`}>
+                          <p className="font-num font-bold">{formatMoney(m.amt, displayCurrency)}</p>
+                          <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                            <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), displayCurrency)}</span></p>
+                            <p>{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), displayCurrency)}</span></p>
+                            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(m.amt, m.students), displayCurrency)}</span></p>
+                          </div>
+                        </td>
+                      ))}
+                      <td className={`py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 ${startAlign} whitespace-nowrap`}>
+                        {formatMoney(adminTotals.totalAmount, displayCurrency)}
+                      </td>
+                      <td className={`py-3.5 px-4 text-[11px] whitespace-nowrap ${startAlign}`}>
+                        <div className="space-y-0.5 font-medium">
+                          <p className="text-slate-600 dark:text-slate-400">
+                            {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency)}</span>
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-400">
+                            {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency)}</span>
+                          </p>
+                          <p className="text-teal-700 dark:text-teal-400 font-bold">
+                            {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency)}</span>
+                          </p>
+                        </div>
+                      </td>
+                      <td />
+                    </tr>
+                  )}
                   {filteredReports.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
+                      <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
                         {tr('لا توجد تقارير مسجلة حالياً.', 'No reports recorded yet.')}
                       </td>
                     </tr>
@@ -624,6 +1080,71 @@ export function AdminView({
               </table>
             </div>
           </div>
+
+          {showPrintPreview && (
+            <div
+              className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
+              role="dialog"
+              aria-modal="true"
+              aria-label={tr('معاينة تقارير المدير للطباعة', 'Admin reports print preview')}
+            >
+              <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 shrink-0">
+                  <div>
+                    <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                      {tr('معاينة تقارير الجميع الجاهزة للطباعة', 'Print-Ready Preview (All Reports)')}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {tr(
+                        'إذا لم تفتح نافذة الطباعة تلقائياً داخل هذا الإطار، استخدم زر «نسخة للطباعة» ثم اطبع الملف.',
+                        'If the print dialog does not open inside this frame, use "Printable Copy" and print the file.',
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAdminDownloadPrintable}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[38px]"
+                    >
+                      <FileText className="h-4 w-4" />
+                      <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPrintedAt(new Date());
+                        const res = printReportDocument(adminPrintPayload);
+                        if (res === 'downloaded') {
+                          onNotify(
+                            tr('تم تنزيل نسخة جاهزة للطباعة (HTML).', 'Downloaded print-ready HTML copy.'),
+                            'ok',
+                          );
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 min-h-[38px]"
+                    >
+                      <Printer className="h-4 w-4" />
+                      <span>{tr('طباعة الآن', 'Print Now')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPrintPreview(false)}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 min-w-[38px] min-h-[38px] flex items-center justify-center"
+                      aria-label={tr('إغلاق المعاينة', 'Close preview')}
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex-1 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6">
+                  <div className="mx-auto max-w-4xl rounded-lg border border-slate-300 shadow-md overflow-hidden bg-white">
+                    <PrintableReportSheet data={adminPrintPayload} printedAt={printedAt} lang={lang} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

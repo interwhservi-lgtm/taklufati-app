@@ -489,9 +489,9 @@ export default function App() {
       reportId?: string;
       ownerId?: string;
       date: string;
-      breakfast: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
-      lunch: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
-      dinner: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
+      breakfast: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients?: string };
+      lunch: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients?: string };
+      dinner: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients?: string };
       notes: string;
     }): Promise<boolean> => {
       if (!currentUser || !workspace) return false;
@@ -918,6 +918,7 @@ export default function App() {
               users={workspace.users}
               reports={workspace.reports}
               settings={workspace.settings}
+              appTitle={displayTitle}
               latestUpdate={workspace.latestUpdate ?? null}
               cloudProvider={workspace.cloudProvider}
               cloudSync={workspace.cloudSync}

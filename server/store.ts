@@ -11,7 +11,7 @@ import type {
   UserRole,
   WorkspacePayload,
 } from '../src/types.ts';
-import { computeMealEntry } from '../src/types.ts';
+import { computeMealEntry, computeReportTotals } from '../src/types.ts';
 
 export interface StoredUser extends UserPublic {
   passwordHash: string;
@@ -373,6 +373,19 @@ function loadStateFromDisk(): StoredState {
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.reports)) {
         parsed.settings = normalizeSettings(parsed.settings);
         parsed.latestUpdate = normalizeLatestUpdate(parsed.latestUpdate);
+        parsed.reports = parsed.reports.map((r) => {
+          const bf = parseMealJson(r.breakfast);
+          const lu = parseMealJson(r.lunch);
+          const dn = parseMealJson(r.dinner);
+          const totals = computeReportTotals(bf, lu, dn);
+          return {
+            ...r,
+            breakfast: bf,
+            lunch: lu,
+            dinner: dn,
+            ...totals,
+          };
+        });
         return parsed;
       }
     }
@@ -517,6 +530,7 @@ function parseMealJson(raw: unknown): MealEntry {
     servedMeals: Number(obj.servedMeals ?? 0),
     studentCount: Number(obj.studentCount ?? 0),
     amount: Number(obj.amount ?? 0),
+    ingredients: typeof obj.ingredients === 'string' ? obj.ingredients : '',
   });
 }
 
@@ -526,6 +540,10 @@ function fromReportRow(row: Record<string, unknown>): DailyReport | null {
   const ownerRole = row.owner_role;
   const reportDate = typeof row.report_date === 'string' ? row.report_date.slice(0, 10) : '';
   if (!id || !ownerId || !isValidRole(ownerRole) || !reportDate) return null;
+  const breakfast = parseMealJson(row.breakfast);
+  const lunch = parseMealJson(row.lunch);
+  const dinner = parseMealJson(row.dinner);
+  const totals = computeReportTotals(breakfast, lunch, dinner);
   return {
     id,
     ownerId,
@@ -534,14 +552,10 @@ function fromReportRow(row: Record<string, unknown>): DailyReport | null {
     ownerRole,
     unitName: typeof row.unit_name === 'string' ? row.unit_name : 'الوحدة الرئيسية',
     date: reportDate,
-    breakfast: parseMealJson(row.breakfast),
-    lunch: parseMealJson(row.lunch),
-    dinner: parseMealJson(row.dinner),
-    totalCooked: Math.round(Number(row.total_cooked ?? 0)),
-    totalServed: Math.round(Number(row.total_served ?? 0)),
-    totalStudents: Math.round(Number(row.total_students ?? 0)),
-    totalAmount: Math.round(Number(row.total_amount ?? 0) * 100) / 100,
-    avgCostPerStudent: Math.round(Number(row.avg_cost_per_student ?? 0) * 100) / 100,
+    breakfast,
+    lunch,
+    dinner,
+    ...totals,
     notes: typeof row.notes === 'string' ? row.notes : '',
     createdAt: typeof row.created_at === 'string' ? row.created_at : new Date().toISOString(),
     updatedAt: typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),

@@ -9,16 +9,26 @@ function escapeHtml(value: unknown): string {
 
 export interface PrintReportRow {
   label: string;
+  subLabel?: string;
   breakfastText: string;
   breakfastSub: string;
+  breakfastCosts?: string[];
+  breakfastIngredients?: string;
   lunchText: string;
   lunchSub: string;
+  lunchCosts?: string[];
+  lunchIngredients?: string;
   dinnerText: string;
   dinnerSub: string;
+  dinnerCosts?: string[];
+  dinnerIngredients?: string;
   cookedServed: string;
   students: string;
   totalAmount: string;
+  avgCookedCost?: string;
+  avgServedCost?: string;
   avgCost: string;
+  notes?: string;
 }
 
 export interface PrintReportInput {
@@ -26,7 +36,7 @@ export interface PrintReportInput {
   appTitle: string;
   periodTitle: string;
   ownerLabel: string;
-  summaryCards: Array<{ label: string; value: string; sub: string }>;
+  summaryCards: Array<{ label: string; value: string; sub: string; extraLines?: string[] }>;
   rows: PrintReportRow[];
   grandRow: PrintReportRow | null;
 }
@@ -43,11 +53,47 @@ const APP_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64
   <rect x="24.5" y="48.8" width="15" height="2.2" rx="1.1" fill="#FFFFFF" fill-opacity="0.72"/>
 </svg>`;
 
+function renderMealCell(
+  amountText: string,
+  subText: string,
+  costs: string[] | undefined,
+  ingredients: string | undefined,
+  ingredientsLabel: string,
+): string {
+  const costsHtml =
+    costs && costs.length > 0
+      ? costs.map((line) => `<div class="cost-line">${escapeHtml(line)}</div>`).join('')
+      : '';
+  const subHtml = subText ? `<div class="sub">${escapeHtml(subText)}</div>` : '';
+  const ingHtml = ingredients
+    ? `<div class="ingredients"><strong>${escapeHtml(ingredientsLabel)}:</strong> ${escapeHtml(ingredients)}</div>`
+    : '';
+  return `<div class="num bold">${escapeHtml(amountText)}</div>${costsHtml}${subHtml}${ingHtml}`;
+}
+
+function renderAvgCostsCell(
+  row: PrintReportRow,
+  isEn: boolean,
+): string {
+  const lines: string[] = [];
+  if (row.avgCookedCost) {
+    lines.push(`<div class="cost-line"><strong>${isEn ? 'Cooked:' : 'مطهية:'}</strong> <span class="num">${escapeHtml(row.avgCookedCost)}</span></div>`);
+  }
+  if (row.avgServedCost) {
+    lines.push(`<div class="cost-line"><strong>${isEn ? 'Served:' : 'مقدمة:'}</strong> <span class="num">${escapeHtml(row.avgServedCost)}</span></div>`);
+  }
+  lines.push(`<div class="cost-line teal bold">${isEn ? 'Student:' : 'طالب:'} <span class="num">${escapeHtml(row.avgCost)}</span></div>`);
+  return lines.join('');
+}
+
 export function buildPrintableReportHtml(input: PrintReportInput): string {
   const isEn = input.lang === 'en';
   const dir = isEn ? 'ltr' : 'rtl';
   const align = isEn ? 'left' : 'right';
   const oppositeAlign = isEn ? 'right' : 'left';
+  const ingredientsLabel = isEn ? 'Ingredients' : 'المكونات';
+  const notesLabel = isEn ? 'Note' : 'ملاحظة';
+
   const now = new Date();
   const printDate = now.toLocaleDateString(isEn ? 'en-US' : 'ar-DZ', {
     year: 'numeric',
@@ -62,28 +108,37 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   });
 
   const summaryHtml = input.summaryCards
-    .map(
-      (c) => `
+    .map((c) => {
+      const extras =
+        c.extraLines && c.extraLines.length > 0
+          ? c.extraLines.map((line) => `<div class="card-sub">${escapeHtml(line)}</div>`).join('')
+          : '';
+      return `
       <div class="card">
         <div class="card-label">${escapeHtml(c.label)}</div>
         <div class="card-val">${escapeHtml(c.value)}</div>
         <div class="card-sub">${escapeHtml(c.sub)}</div>
-      </div>`,
-    )
+        ${extras}
+      </div>`;
+    })
     .join('');
 
   const bodyRows = input.rows
     .map(
       (r) => `
       <tr>
-        <td class="bold">${escapeHtml(r.label)}</td>
-        <td><div class="num">${escapeHtml(r.breakfastText)}</div><div class="sub">${escapeHtml(r.breakfastSub)}</div></td>
-        <td><div class="num">${escapeHtml(r.lunchText)}</div><div class="sub">${escapeHtml(r.lunchSub)}</div></td>
-        <td><div class="num">${escapeHtml(r.dinnerText)}</div><div class="sub">${escapeHtml(r.dinnerSub)}</div></td>
-        <td class="num">${escapeHtml(r.cookedServed)}</td>
-        <td class="num">${escapeHtml(r.students)}</td>
-        <td class="num bold emerald">${escapeHtml(r.totalAmount)}</td>
-        <td class="num bold teal">${escapeHtml(r.avgCost)}</td>
+        <td class="period-col">
+          <div class="bold">${escapeHtml(r.label)}</div>
+          ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
+          ${r.notes ? `<div class="ingredients"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
+        </td>
+        <td class="meal-col">${renderMealCell(r.breakfastText, r.breakfastSub, r.breakfastCosts, r.breakfastIngredients, ingredientsLabel)}</td>
+        <td class="meal-col">${renderMealCell(r.lunchText, r.lunchSub, r.lunchCosts, r.lunchIngredients, ingredientsLabel)}</td>
+        <td class="meal-col">${renderMealCell(r.dinnerText, r.dinnerSub, r.dinnerCosts, r.dinnerIngredients, ingredientsLabel)}</td>
+        <td class="num center-col">${escapeHtml(r.cookedServed)}</td>
+        <td class="num center-col">${escapeHtml(r.students)}</td>
+        <td class="num bold emerald center-col">${escapeHtml(r.totalAmount)}</td>
+        <td class="avg-col">${renderAvgCostsCell(r, isEn)}</td>
       </tr>`,
     )
     .join('');
@@ -91,13 +146,13 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   const grandHtml = input.grandRow
     ? `<tr class="grand">
         <td>${escapeHtml(input.grandRow.label)}</td>
-        <td class="num">${escapeHtml(input.grandRow.breakfastText)}</td>
-        <td class="num">${escapeHtml(input.grandRow.lunchText)}</td>
-        <td class="num">${escapeHtml(input.grandRow.dinnerText)}</td>
-        <td class="num">${escapeHtml(input.grandRow.cookedServed)}</td>
-        <td class="num">${escapeHtml(input.grandRow.students)}</td>
-        <td class="num emerald">${escapeHtml(input.grandRow.totalAmount)}</td>
-        <td class="num teal">${escapeHtml(input.grandRow.avgCost)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.breakfastText, input.grandRow.breakfastSub, input.grandRow.breakfastCosts, undefined, ingredientsLabel)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.lunchText, input.grandRow.lunchSub, input.grandRow.lunchCosts, undefined, ingredientsLabel)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.dinnerText, input.grandRow.dinnerSub, input.grandRow.dinnerCosts, undefined, ingredientsLabel)}</td>
+        <td class="num center-col">${escapeHtml(input.grandRow.cookedServed)}</td>
+        <td class="num center-col">${escapeHtml(input.grandRow.students)}</td>
+        <td class="num emerald center-col">${escapeHtml(input.grandRow.totalAmount)}</td>
+        <td class="avg-col">${renderAvgCostsCell(input.grandRow, isEn)}</td>
       </tr>`
     : '';
 
@@ -107,11 +162,11 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   <meta charset="UTF-8" />
   <title>${escapeHtml(input.periodTitle)}</title>
   <style>
-    @page { size: A4 landscape; margin: 12mm; }
+    @page { size: A4 landscape; margin: 10mm; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 18px;
+      padding: 16px;
       font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
       color: #0F172A;
       background: #FFFFFF;
@@ -122,55 +177,73 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       align-items: center;
       justify-content: space-between;
       border-bottom: 2px solid #0F766E;
-      padding-bottom: 14px;
-      margin-bottom: 18px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
     }
     .brand {
       display: flex;
       align-items: center;
       gap: 12px;
     }
-    .brand-title { font-size: 18px; font-weight: 800; color: #0F172A; margin: 0; }
-    .brand-sub { font-size: 12px; color: #475569; margin: 3px 0 0; }
-    .meta { text-align: ${oppositeAlign}; font-size: 11px; color: #334155; line-height: 1.7; }
+    .brand-title { font-size: 17px; font-weight: 800; color: #0F172A; margin: 0; }
+    .brand-sub { font-size: 11px; color: #475569; margin: 2px 0 0; }
+    .meta { text-align: ${oppositeAlign}; font-size: 10.5px; color: #334155; line-height: 1.6; }
     .meta strong { color: #0F172A; }
-    .title-block { margin-bottom: 14px; }
-    .title-block h1 { font-size: 17px; margin: 0 0 4px; color: #0F766E; }
-    .title-block p { font-size: 12px; color: #475569; margin: 0; }
+    .title-block { margin-bottom: 12px; }
+    .title-block h1 { font-size: 16px; margin: 0 0 3px; color: #0F766E; }
+    .title-block p { font-size: 11px; color: #475569; margin: 0; }
     .cards {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin-bottom: 16px;
+      gap: 8px;
+      margin-bottom: 14px;
     }
     .card {
       border: 1px solid #CBD5E1;
       border-radius: 8px;
-      padding: 10px 12px;
+      padding: 9px 11px;
       background: #F8FAFC;
     }
-    .card-label { font-size: 11px; color: #475569; font-weight: 600; }
-    .card-val { font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 4px; direction: ltr; text-align: ${align}; }
-    .card-sub { font-size: 10px; color: #64748B; margin-top: 2px; }
+    .card-label { font-size: 10.5px; color: #475569; font-weight: 700; }
+    .card-val { font-size: 14px; font-weight: 800; color: #0F172A; margin-top: 3px; direction: ltr; text-align: ${align}; }
+    .card-sub { font-size: 9.5px; color: #475569; margin-top: 2px; line-height: 1.35; }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 11px;
+      font-size: 9.5px;
+      table-layout: fixed;
     }
     th, td {
       border: 1px solid #CBD5E1;
-      padding: 7px 8px;
+      padding: 5px 6px;
       text-align: ${align};
-      vertical-align: middle;
+      vertical-align: top;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
     }
     th {
       background: #F1F5F9;
       font-weight: 700;
       color: #1E293B;
-      white-space: nowrap;
+      vertical-align: middle;
     }
+    tr { page-break-inside: avoid; }
+    .period-col { width: 12%; }
+    .meal-col { width: 18%; }
+    .center-col { width: 7.5%; vertical-align: middle; }
+    .avg-col { width: 11.5%; vertical-align: middle; }
     .num { direction: ltr; unicode-bidi: isolate; text-align: ${align}; font-variant-numeric: tabular-nums; }
-    .sub { font-size: 9.5px; color: #64748B; margin-top: 2px; }
+    .sub { font-size: 8.5px; color: #64748B; margin-top: 2px; }
+    .cost-line { font-size: 8.8px; color: #334155; margin-top: 1.5px; line-height: 1.35; }
+    .ingredients {
+      margin-top: 3px;
+      padding-top: 2px;
+      border-top: 1px dashed #CBD5E1;
+      font-size: 8.5px;
+      color: #334155;
+      line-height: 1.35;
+      white-space: normal;
+    }
     .bold { font-weight: 700; }
     .emerald { color: #047857; }
     .teal { color: #0F766E; }
@@ -179,15 +252,15 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 60px;
-      margin-top: 42px;
+      margin-top: 34px;
       text-align: center;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       color: #1E293B;
       page-break-inside: avoid;
     }
     .sig-line {
-      margin: 44px auto 0;
+      margin: 40px auto 0;
       width: 190px;
       border-top: 1px solid #64748B;
     }
@@ -195,8 +268,8 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       display: flex;
       justify-content: flex-end;
       gap: 10px;
-      margin-bottom: 16px;
-      padding-bottom: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
       border-bottom: 1px dashed #CBD5E1;
     }
     .print-btn {
@@ -204,8 +277,8 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       color: #FFFFFF;
       border: 0;
       border-radius: 8px;
-      padding: 10px 18px;
-      font-size: 13px;
+      padding: 9px 16px;
+      font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -224,7 +297,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       ${APP_LOGO_SVG}
       <div>
         <div class="brand-title">${escapeHtml(input.appTitle)}</div>
-        <div class="brand-sub">${isEn ? 'Official report of served meals cost and per-student share' : 'تقرير رسمي لتكلفة الوجبات المقدمة وحصة الطالب الواحد'}</div>
+        <div class="brand-sub">${isEn ? 'Official report of cooked, served & per-student meal costs and ingredients' : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب والمكونات'}</div>
       </div>
     </div>
     <div class="meta">
@@ -243,14 +316,14 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   <table>
     <thead>
       <tr>
-        <th>${isEn ? 'Period' : 'الفترة'}</th>
-        <th>${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
-        <th>${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
-        <th>${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
-        <th>${isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}</th>
-        <th>${isEn ? 'Students' : 'عدد الطلبة'}</th>
-        <th>${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
-        <th>${isEn ? 'Cost / Student' : 'تكلفة الطالب'}</th>
+        <th class="period-col">${isEn ? 'Period' : 'الفترة'}</th>
+        <th class="meal-col">${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
+        <th class="meal-col">${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
+        <th class="meal-col">${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
+        <th class="center-col">${isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}</th>
+        <th class="center-col">${isEn ? 'Students' : 'عدد الطلبة'}</th>
+        <th class="center-col">${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
+        <th class="avg-col">${isEn ? 'Avg. Costs' : 'متوسط التكلفة'}</th>
       </tr>
     </thead>
     <tbody>
@@ -293,11 +366,16 @@ export function printReportDocument(input: PrintReportInput): 'printed' | 'downl
 }
 
 export function downloadPrintableHtml(html: string, title = 'taklufati-report'): void {
+  const safeName =
+    title
+      .replace(/[^\w\u0600-\u06FF-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80) || 'taklufati-report';
   const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${title.replace(/\s+/g, '-')}.html`;
+  link.download = `${safeName}.html`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

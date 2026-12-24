@@ -16,7 +16,10 @@ export interface MealEntry {
   servedMeals: number;
   studentCount: number;
   amount: number;
+  costPerCooked: number;
+  costPerServed: number;
   costPerStudent: number;
+  ingredients: string;
 }
 
 export interface DailyReport {
@@ -34,6 +37,8 @@ export interface DailyReport {
   totalServed: number;
   totalStudents: number;
   totalAmount: number;
+  avgCostPerCooked: number;
+  avgCostPerServed: number;
   avgCostPerStudent: number;
   notes: string;
   updatedAt: string;
@@ -101,13 +106,20 @@ export const MEAL_SLOT_LABELS: Record<MealSlotKey, string> = {
   dinner: 'وجبة العشاء',
 };
 
+export const MAX_MEAL_COUNT = 1_000_000;
+export const MAX_MEAL_AMOUNT = 100_000_000;
+export const MAX_INGREDIENTS_LENGTH = 500;
+
 export function createEmptyMealEntry(): MealEntry {
   return {
     cookedMeals: 0,
     servedMeals: 0,
     studentCount: 0,
     amount: 0,
+    costPerCooked: 0,
+    costPerServed: 0,
     costPerStudent: 0,
+    ingredients: '',
   };
 }
 
@@ -116,13 +128,41 @@ export function computeMealEntry(raw: {
   servedMeals: number;
   studentCount: number;
   amount: number;
+  ingredients?: string;
 }): MealEntry {
-  const cookedMeals = Math.max(0, Math.round(Number.isFinite(raw.cookedMeals) ? raw.cookedMeals : 0));
-  const servedMeals = Math.max(0, Math.round(Number.isFinite(raw.servedMeals) ? raw.servedMeals : 0));
-  const studentCount = Math.max(0, Math.round(Number.isFinite(raw.studentCount) ? raw.studentCount : 0));
-  const amount = Math.max(0, Math.round((Number.isFinite(raw.amount) ? raw.amount : 0) * 100) / 100);
+  const cookedMeals = Math.min(
+    MAX_MEAL_COUNT,
+    Math.max(0, Math.round(Number.isFinite(raw.cookedMeals) ? raw.cookedMeals : 0)),
+  );
+  const servedMeals = Math.min(
+    MAX_MEAL_COUNT,
+    Math.max(0, Math.round(Number.isFinite(raw.servedMeals) ? raw.servedMeals : 0)),
+  );
+  const studentCount = Math.min(
+    MAX_MEAL_COUNT,
+    Math.max(0, Math.round(Number.isFinite(raw.studentCount) ? raw.studentCount : 0)),
+  );
+  const amount = Math.min(
+    MAX_MEAL_AMOUNT,
+    Math.max(0, Math.round((Number.isFinite(raw.amount) ? raw.amount : 0) * 100) / 100),
+  );
+  const costPerCooked = cookedMeals > 0 ? Math.round((amount / cookedMeals) * 100) / 100 : 0;
+  const costPerServed = servedMeals > 0 ? Math.round((amount / servedMeals) * 100) / 100 : 0;
   const costPerStudent = studentCount > 0 ? Math.round((amount / studentCount) * 100) / 100 : 0;
-  return { cookedMeals, servedMeals, studentCount, amount, costPerStudent };
+  const ingredients =
+    typeof raw.ingredients === 'string'
+      ? raw.ingredients.trim().slice(0, MAX_INGREDIENTS_LENGTH)
+      : '';
+  return {
+    cookedMeals,
+    servedMeals,
+    studentCount,
+    amount,
+    costPerCooked,
+    costPerServed,
+    costPerStudent,
+    ingredients,
+  };
 }
 
 export function computeReportTotals(
@@ -134,9 +174,21 @@ export function computeReportTotals(
   const totalServed = breakfast.servedMeals + lunch.servedMeals + dinner.servedMeals;
   const totalStudents = breakfast.studentCount + lunch.studentCount + dinner.studentCount;
   const totalAmount = Math.round((breakfast.amount + lunch.amount + dinner.amount) * 100) / 100;
+  const avgCostPerCooked =
+    totalCooked > 0 ? Math.round((totalAmount / totalCooked) * 100) / 100 : 0;
+  const avgCostPerServed =
+    totalServed > 0 ? Math.round((totalAmount / totalServed) * 100) / 100 : 0;
   const avgCostPerStudent =
     totalStudents > 0 ? Math.round((totalAmount / totalStudents) * 100) / 100 : 0;
-  return { totalCooked, totalServed, totalStudents, totalAmount, avgCostPerStudent };
+  return {
+    totalCooked,
+    totalServed,
+    totalStudents,
+    totalAmount,
+    avgCostPerCooked,
+    avgCostPerServed,
+    avgCostPerStudent,
+  };
 }
 
 export function isSafeHttpUrl(url: string): boolean {

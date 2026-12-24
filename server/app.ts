@@ -54,11 +54,58 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
+
+const MAX_PASSWORD_LENGTH = 256;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX_ATTEMPTS = 10;
+const RATE_LIMIT_MAX_IP_ATTEMPTS = 30;
+const DUMMY_PASSWORD_SALT = crypto.randomBytes(16).toString('hex');
+const DUMMY_PASSWORD_HASH = crypto.scryptSync('dummy-timing-shield', DUMMY_PASSWORD_SALT, 64).toString('hex');
+
+const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim().slice(0, 64);
+  }
+  return (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+}
+
+function isRateLimited(bucketKey: string, maxAttempts: number): boolean {
+  const now = Date.now();
+  if (rateLimitBuckets.size > 5000) {
+    for (const [k, v] of rateLimitBuckets.entries()) {
+      if (v.resetAt <= now) rateLimitBuckets.delete(k);
+    }
+  }
+  const entry = rateLimitBuckets.get(bucketKey);
+  if (!entry || entry.resetAt <= now) return false;
+  return entry.count >= maxAttempts;
+}
+
+function recordFailedAttempt(bucketKey: string): void {
+  const now = Date.now();
+  const entry = rateLimitBuckets.get(bucketKey);
+  if (!entry || entry.resetAt <= now) {
+    rateLimitBuckets.set(bucketKey, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearRateLimit(bucketKey: string): void {
+  rateLimitBuckets.delete(bucketKey);
+}
 
 function cleanText(val: unknown, maxLen = 160): string {
   if (typeof val !== 'string') return '';
@@ -86,6 +133,7 @@ function parseMealEntry(raw: unknown): MealEntry {
     servedMeals: toFiniteNumber(obj.servedMeals, 0),
     studentCount: toFiniteNumber(obj.studentCount, 0),
     amount: toFiniteNumber(obj.amount, 0),
+    ingredients: cleanText(obj.ingredients, 500),
   });
 }
 
@@ -241,6 +289,11 @@ app.get('/api/auth/me', async (req: AuthRequest, res) => {
 });
 
 app.post('/api/auth/setup', async (req, res) => {
+  const ipKey = `setup:${getClientIp(req)}`;
+  if (isRateLimited(ipKey, RATE_LIMIT_MAX_ATTEMPTS)) {
+    res.status(429).json({ error: 'محاولات كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة.' });
+    return;
+  }
   await hydrateFromSupabaseIfConfigured(true);
   if (hasAdminClaimed()) {
     res.status(409).json({ error: 'تم إعداد حساب المدير مسبقاً. يرجى تسجيل الدخول.' });
@@ -252,15 +305,18 @@ app.post('/api/auth/setup', async (req, res) => {
   const appTitle = cleanText(req.body?.appTitle, 120);
 
   if (fullName.length < 2) {
+    recordFailedAttempt(ipKey);
     res.status(400).json({ error: 'يرجى إدخال الاسم الكامل للمدير.' });
     return;
   }
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) {
+    recordFailedAttempt(ipKey);
     res.status(400).json({ error: 'اسم المستخدم يجب أن يكون 3 أحرف إنجليزية أو أرقام على الأقل بدون مسافات.' });
     return;
   }
-  if (password.length < 6) {
-    res.status(400).json({ error: 'كلمة المرور يجب أن لا تقل عن 6 أحرف.' });
+  if (password.length < 6 || password.length > MAX_PASSWORD_LENGTH) {
+    recordFailedAttempt(ipKey);
+    res.status(400).json({ error: 'كلمة المرور يجب أن تكون بين 6 و 256 حرفاً.' });
     return;
   }
 
@@ -289,11 +345,24 @@ app.post('/api/auth/setup', async (req, res) => {
 });
 
 app.post('/api/auth/login', async (req, res) => {
+  const clientIp = getClientIp(req);
   const username = cleanUsername(req.body?.username);
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-  if (!username || !password) {
+  if (!username || !password || password.length > MAX_PASSWORD_LENGTH) {
     res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور.' });
+    return;
+  }
+
+  const ipKey = `login-ip:${clientIp}`;
+  const userKey = `login:${clientIp}:${username}`;
+  if (
+    isRateLimited(ipKey, RATE_LIMIT_MAX_IP_ATTEMPTS) ||
+    isRateLimited(userKey, RATE_LIMIT_MAX_ATTEMPTS)
+  ) {
+    res.status(429).json({
+      error: 'تم تجاوز الحد المسموح من محاولات الدخول. يرجى الانتظار 15 دقيقة ثم إعادة المحاولة.',
+    });
     return;
   }
 
@@ -318,6 +387,7 @@ app.post('/api/auth/login', async (req, res) => {
       res.status(403).json({ error: 'هذا الحساب موقوف حالياً.' });
       return;
     }
+    clearRateLimit(userKey);
     admin.lastLoginAt = new Date().toISOString();
     await commitState({ userToUpsert: admin });
     const token = createSession(admin);
@@ -332,7 +402,17 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   const user = state.users.find((u) => u.username === username);
-  if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
+  if (!user) {
+    // Perform dummy scrypt check to avoid timing-based username enumeration
+    verifyPassword(password, DUMMY_PASSWORD_HASH, DUMMY_PASSWORD_SALT);
+    recordFailedAttempt(ipKey);
+    recordFailedAttempt(userKey);
+    res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
+    return;
+  }
+  if (!verifyPassword(password, user.passwordHash, user.passwordSalt)) {
+    recordFailedAttempt(ipKey);
+    recordFailedAttempt(userKey);
     res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
     return;
   }
@@ -341,6 +421,7 @@ app.post('/api/auth/login', async (req, res) => {
     return;
   }
 
+  clearRateLimit(userKey);
   user.lastLoginAt = new Date().toISOString();
   await commitState({ userToUpsert: user });
   const token = createSession(user);
@@ -370,15 +451,20 @@ app.post('/api/auth/logout', async (req: AuthRequest, res) => {
 });
 
 app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
+  const pwKey = `chpw:${req.session!.userId}:${getClientIp(req)}`;
+  if (isRateLimited(pwKey, RATE_LIMIT_MAX_ATTEMPTS)) {
+    res.status(429).json({ error: 'محاولات كثيرة جداً. يرجى الانتظار 15 دقيقة.' });
+    return;
+  }
   const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
   const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
 
-  if (!currentPassword || !newPassword) {
+  if (!currentPassword || !newPassword || currentPassword.length > MAX_PASSWORD_LENGTH) {
     res.status(400).json({ error: 'يرجى إدخال كلمة المرور الحالية وكلمة المرور الجديدة.' });
     return;
   }
-  if (newPassword.length < 6) {
-    res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.' });
+  if (newPassword.length < 6 || newPassword.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن تكون بين 6 و 256 حرفاً.' });
     return;
   }
 
@@ -390,9 +476,11 @@ app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res)
     return;
   }
   if (!verifyPassword(currentPassword, user.passwordHash, user.passwordSalt)) {
+    recordFailedAttempt(pwKey);
     res.status(401).json({ error: 'كلمة المرور الحالية غير صحيحة.' });
     return;
   }
+  clearRateLimit(pwKey);
 
   const { hash, salt } = hashPassword(newPassword);
   user.passwordHash = hash;
@@ -489,6 +577,8 @@ function upsertReportRecord(
     existing.totalServed = totals.totalServed;
     existing.totalStudents = totals.totalStudents;
     existing.totalAmount = totals.totalAmount;
+    existing.avgCostPerCooked = totals.avgCostPerCooked;
+    existing.avgCostPerServed = totals.avgCostPerServed;
     existing.avgCostPerStudent = totals.avgCostPerStudent;
     existing.notes = notes;
     existing.updatedAt = new Date().toISOString();
@@ -533,6 +623,8 @@ function upsertReportRecord(
     dup.totalServed = totals.totalServed;
     dup.totalStudents = totals.totalStudents;
     dup.totalAmount = totals.totalAmount;
+    dup.avgCostPerCooked = totals.avgCostPerCooked;
+    dup.avgCostPerServed = totals.avgCostPerServed;
     dup.avgCostPerStudent = totals.avgCostPerStudent;
     dup.notes = notes;
     dup.updatedAt = new Date().toISOString();
@@ -695,8 +787,8 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req: AuthRequest,
     res.status(400).json({ error: 'اسم المستخدم يجب أن يحتوي على 3 أحرف إنجليزية أو أرقام على الأقل بدون مسافات.' });
     return;
   }
-  if (password.length < 6) {
-    res.status(400).json({ error: 'كلمة المرور يجب أن لا تقل عن 6 أحرف.' });
+  if (password.length < 6 || password.length > MAX_PASSWORD_LENGTH) {
+    res.status(400).json({ error: 'كلمة المرور يجب أن تكون بين 6 و 256 حرفاً.' });
     return;
   }
   if (!isValidRole(role)) {
@@ -769,8 +861,8 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, async (req: AuthReq
     }
   }
   if (typeof req.body?.newPassword === 'string' && req.body.newPassword.length > 0) {
-    if (req.body.newPassword.length < 6) {
-      res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.' });
+    if (req.body.newPassword.length < 6 || req.body.newPassword.length > MAX_PASSWORD_LENGTH) {
+      res.status(400).json({ error: 'كلمة المرور الجديدة يجب أن تكون بين 6 و 256 حرفاً.' });
       return;
     }
     const { hash, salt } = hashPassword(req.body.newPassword);
@@ -938,6 +1030,17 @@ app.post('/api/admin/supabase/sync', requireAuth, requireAdmin, async (req: Auth
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'المسار غير موجود.' });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'صيغة البيانات المرسلة غير صالحة.' });
+    return;
+  }
+  console.error('Unhandled server error:', err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'حدث خطأ داخلي في الخادم.' });
+  }
 });
 
 export default app;

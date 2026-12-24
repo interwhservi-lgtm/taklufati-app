@@ -3,6 +3,9 @@ import { Coffee, Edit3, Moon, Plus, Save, Sun, Trash2, X } from 'lucide-react';
 import {
   computeMealEntry,
   computeReportTotals,
+  MAX_INGREDIENTS_LENGTH,
+  MAX_MEAL_AMOUNT,
+  MAX_MEAL_COUNT,
   type DailyReport,
   type MealSlotKey,
   type UserPublic,
@@ -15,6 +18,7 @@ interface MealDraft {
   servedMeals: string;
   studentCount: string;
   amount: string;
+  ingredients: string;
 }
 
 interface MealEntryViewProps {
@@ -28,9 +32,9 @@ interface MealEntryViewProps {
     reportId?: string;
     ownerId?: string;
     date: string;
-    breakfast: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
-    lunch: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
-    dinner: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number };
+    breakfast: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients: string };
+    lunch: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients: string };
+    dinner: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number; ingredients: string };
     notes: string;
   }) => Promise<boolean>;
   onDeleteReport: (report: DailyReport) => Promise<void>;
@@ -41,6 +45,7 @@ const EMPTY_MEAL: MealDraft = {
   servedMeals: '0',
   studentCount: '0',
   amount: '0',
+  ingredients: '',
 };
 
 const SLOT_ICONS: Record<MealSlotKey, typeof Coffee> = {
@@ -49,13 +54,20 @@ const SLOT_ICONS: Record<MealSlotKey, typeof Coffee> = {
   dinner: Moon,
 };
 
-function toDraft(m?: { cookedMeals: number; servedMeals: number; studentCount: number; amount: number }): MealDraft {
+function toDraft(m?: {
+  cookedMeals: number;
+  servedMeals: number;
+  studentCount: number;
+  amount: number;
+  ingredients?: string;
+}): MealDraft {
   if (!m) return { ...EMPTY_MEAL };
   return {
     cookedMeals: String(m.cookedMeals),
     servedMeals: String(m.servedMeals),
     studentCount: String(m.studentCount),
     amount: String(m.amount),
+    ingredients: m.ingredients ?? '',
   };
 }
 
@@ -65,6 +77,7 @@ function parseDraft(d: MealDraft) {
     servedMeals: Number(d.servedMeals) || 0,
     studentCount: Number(d.studentCount) || 0,
     amount: Number(d.amount) || 0,
+    ingredients: d.ingredients,
   });
 }
 
@@ -176,18 +189,21 @@ export function MealEntryView({
           servedMeals: Number(breakfast.servedMeals) || 0,
           studentCount: Number(breakfast.studentCount) || 0,
           amount: Number(breakfast.amount) || 0,
+          ingredients: breakfast.ingredients.trim(),
         },
         lunch: {
           cookedMeals: Number(lunch.cookedMeals) || 0,
           servedMeals: Number(lunch.servedMeals) || 0,
           studentCount: Number(lunch.studentCount) || 0,
           amount: Number(lunch.amount) || 0,
+          ingredients: lunch.ingredients.trim(),
         },
         dinner: {
           cookedMeals: Number(dinner.cookedMeals) || 0,
           servedMeals: Number(dinner.servedMeals) || 0,
           studentCount: Number(dinner.studentCount) || 0,
           amount: Number(dinner.amount) || 0,
+          ingredients: dinner.ingredients.trim(),
         },
         notes,
       });
@@ -295,8 +311,8 @@ export function MealEntryView({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {tr(
-                  'أدخل لكل وجبة: المطهية، المقدمة، عدد الطلبة، والمبلغ — ويُحسب نصيب الطالب الواحد تلقائياً (المبلغ ÷ عدد الطلبة).',
-                  'Enter cooked, served, students, and amount per meal — per-student cost is calculated automatically (Amount ÷ Students).',
+                  'أدخل لكل وجبة: المطهية، المقدمة، عدد الطلبة، المبلغ، ومكونات الوجبة — وتُحسب تلقائياً تكلفة الوجبة المطهية، المقدمة، والطالب الواحد.',
+                  'Enter cooked, served, students, amount, and ingredients per meal — cooked, served, and per-student costs calculate automatically.',
                 )}
               </p>
             </div>
@@ -391,6 +407,7 @@ export function MealEntryView({
                       <input
                         type="number"
                         min="0"
+                        max={MAX_MEAL_COUNT}
                         step="1"
                         dir="ltr"
                         value={draft.cookedMeals}
@@ -405,6 +422,7 @@ export function MealEntryView({
                       <input
                         type="number"
                         min="0"
+                        max={MAX_MEAL_COUNT}
                         step="1"
                         dir="ltr"
                         value={draft.servedMeals}
@@ -419,6 +437,7 @@ export function MealEntryView({
                       <input
                         type="number"
                         min="0"
+                        max={MAX_MEAL_COUNT}
                         step="1"
                         dir="ltr"
                         value={draft.studentCount}
@@ -433,6 +452,7 @@ export function MealEntryView({
                       <input
                         type="number"
                         min="0"
+                        max={MAX_MEAL_AMOUNT}
                         step="any"
                         dir="ltr"
                         value={draft.amount}
@@ -442,28 +462,78 @@ export function MealEntryView({
                     </div>
                   </div>
 
-                  {/* Live Per-Student Cost Formula Result */}
-                  <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {tr('تكلفة الطالب الواحد', 'Cost per student')}
-                    </span>
-                    <span className="font-num text-base font-bold text-teal-700 dark:text-teal-400">
-                      {formatMoney(calc.costPerStudent, currency)}
-                    </span>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {tr('مكونات الوجبة', 'Meal Ingredients')}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={MAX_INGREDIENTS_LENGTH}
+                      value={draft.ingredients}
+                      onChange={(e) => setDraft({ ...draft, ingredients: e.target.value })}
+                      placeholder={
+                        key === 'breakfast'
+                          ? tr('مثال: خبز، حليب، قهوة، زبدة، مربى...', 'e.g., bread, milk, coffee, butter, jam...')
+                          : key === 'lunch'
+                            ? tr('مثال: عدس، لحم، خبز، سلطة، فاكهة...', 'e.g., lentils, meat, bread, salad, fruit...')
+                            : tr('مثال: أرز، دجاج، حساء، خبز، ياغورت...', 'e.g., rice, chicken, soup, bread, yogurt...')
+                      }
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs leading-relaxed resize-y"
+                    />
                   </div>
-                  {calc.studentCount > 0 && calc.amount > 0 && (
-                    <p className={`text-[11px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
-                      {calc.amount} ÷ {calc.studentCount} = {calc.costPerStudent} {currency}
-                    </p>
-                  )}
+
+                  {/* Live Cost Breakdown (Cooked / Served / Student) */}
+                  <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        {tr('تكلفة الوجبة المطهية', 'Cost per cooked meal')}
+                      </span>
+                      <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                        {formatMoney(calc.costPerCooked, currency)}
+                      </span>
+                    </div>
+                    {calc.cookedMeals > 0 && calc.amount > 0 && (
+                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
+                        {calc.amount} ÷ {calc.cookedMeals} = {calc.costPerCooked} {currency}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        {tr('تكلفة الوجبة المقدمة', 'Cost per served meal')}
+                      </span>
+                      <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
+                        {formatMoney(calc.costPerServed, currency)}
+                      </span>
+                    </div>
+                    {calc.servedMeals > 0 && calc.amount > 0 && (
+                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
+                        {calc.amount} ÷ {calc.servedMeals} = {calc.costPerServed} {currency}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-dashed border-slate-200 dark:border-slate-800">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {tr('تكلفة الطالب الواحد', 'Cost per student')}
+                      </span>
+                      <span className="font-num text-base font-bold text-teal-700 dark:text-teal-400">
+                        {formatMoney(calc.costPerStudent, currency)}
+                      </span>
+                    </div>
+                    {calc.studentCount > 0 && calc.amount > 0 && (
+                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
+                        {calc.amount} ÷ {calc.studentCount} = {calc.costPerStudent} {currency}
+                      </p>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
 
           {/* Combined Daily Totals Bar */}
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-6 text-xs">
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs">
               <div>
                 <p className="text-slate-500">{tr('إجمالي المطهية / المقدمة', 'Total Cooked / Served')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
@@ -480,6 +550,18 @@ export function MealEntryView({
                 <p className="text-slate-500">{tr('إجمالي المبلغ', 'Total Amount')}</p>
                 <p className="font-num text-sm font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
                   {formatMoney(liveTotals.totalAmount, currency)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">{tr('متوسط الوجبة المطهية', 'Avg. / Cooked')}</p>
+                <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                  {formatMoney(liveTotals.avgCostPerCooked, currency)}
+                </p>
+              </div>
+              <div>
+                <p className="text-slate-500">{tr('متوسط الوجبة المقدمة', 'Avg. / Served')}</p>
+                <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                  {formatMoney(liveTotals.avgCostPerServed, currency)}
                 </p>
               </div>
               <div>
@@ -534,20 +616,25 @@ export function MealEntryView({
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
                 <th className="py-3 px-4 whitespace-nowrap">{tr('التاريخ', 'Date')}</th>
                 {isAdmin && <th className="py-3 px-4 whitespace-nowrap">{tr('المسؤول / الوحدة', 'Owner / Unit')}</th>}
-                <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح (للطالب)', 'Breakfast (/student)')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء (للطالب)', 'Lunch (/student)')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء (للطالب)', 'Dinner (/student)')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح', 'Breakfast')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة الغداء', 'Lunch')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة العشاء', 'Dinner')}</th>
                 <th className="py-3 px-4 whitespace-nowrap">{tr('إجمالي المبلغ', 'Total Amount')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('متوسط الطالب', 'Avg. / Student')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('متوسط التكلفة', 'Avg. Costs')}</th>
                 <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('إجراءات', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {reports.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors align-top">
                   <td className="py-3 px-4 whitespace-nowrap">
                     <p className="font-semibold text-slate-900 dark:text-white">{formatDateArabic(r.date, lang)}</p>
                     <p className={`text-[11px] text-slate-400 font-num ${alignClass}`}>{r.date}</p>
+                    {r.notes && (
+                      <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400 max-w-[160px] whitespace-normal break-words">
+                        {r.notes}
+                      </p>
+                    )}
                   </td>
                   {isAdmin && (
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -555,35 +642,66 @@ export function MealEntryView({
                       <p className="text-[11px] text-slate-500">{r.unitName}</p>
                     </td>
                   )}
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold text-slate-900 dark:text-white">
-                      {formatMoney(r.breakfast.costPerStudent, currency)}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {tr('مقدمة:', 'Served:')} {r.breakfast.servedMeals}/{r.breakfast.cookedMeals} · {r.breakfast.studentCount} {tr('طالب', 'students')}
-                    </p>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold text-slate-900 dark:text-white">
-                      {formatMoney(r.lunch.costPerStudent, currency)}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {tr('مقدمة:', 'Served:')} {r.lunch.servedMeals}/{r.lunch.cookedMeals} · {r.lunch.studentCount} {tr('طالب', 'students')}
-                    </p>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-xs">
-                    <p className="font-num font-semibold text-slate-900 dark:text-white">
-                      {formatMoney(r.dinner.costPerStudent, currency)}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {tr('مقدمة:', 'Served:')} {r.dinner.servedMeals}/{r.dinner.cookedMeals} · {r.dinner.studentCount} {tr('طالب', 'students')}
-                    </p>
-                  </td>
+                  {([r.breakfast, r.lunch, r.dinner] as const).map((meal, idx) => (
+                    <td key={idx} className="py-3 px-4 text-xs min-w-[175px] max-w-[230px]">
+                      <p className="font-num font-bold text-slate-900 dark:text-white">
+                        {formatMoney(meal.amount, currency)}
+                      </p>
+                      <div className="mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        <p>
+                          {tr('مطهية:', 'Cooked:')}{' '}
+                          <span className="font-num font-medium text-slate-800 dark:text-slate-200">
+                            {formatMoney(meal.costPerCooked, currency)}
+                          </span>
+                        </p>
+                        <p>
+                          {tr('مقدمة:', 'Served:')}{' '}
+                          <span className="font-num font-medium text-slate-800 dark:text-slate-200">
+                            {formatMoney(meal.costPerServed, currency)}
+                          </span>
+                        </p>
+                        <p>
+                          {tr('طالب:', 'Student:')}{' '}
+                          <span className="font-num font-semibold text-teal-700 dark:text-teal-400">
+                            {formatMoney(meal.costPerStudent, currency)}
+                          </span>
+                        </p>
+                        <p className="text-[10.5px] text-slate-500">
+                          {meal.servedMeals}/{meal.cookedMeals} · {meal.studentCount} {tr('طالب', 'students')}
+                        </p>
+                      </div>
+                      {meal.ingredients && (
+                        <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            {tr('المكونات:', 'Ingredients:')}
+                          </span>{' '}
+                          {meal.ingredients}
+                        </p>
+                      )}
+                    </td>
+                  ))}
                   <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap ${alignClass}`}>
                     {formatMoney(r.totalAmount, currency)}
                   </td>
-                  <td className={`py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap ${alignClass}`}>
-                    {formatMoney(r.avgCostPerStudent, currency)}
+                  <td className={`py-3 px-4 text-[11px] whitespace-nowrap ${alignClass}`}>
+                    <div className="space-y-0.5">
+                      <p className="text-slate-600 dark:text-slate-400">
+                        {tr('مطهية:', 'Cooked:')}{' '}
+                        <span className="font-num font-medium text-slate-800 dark:text-slate-200">
+                          {formatMoney(r.avgCostPerCooked, currency)}
+                        </span>
+                      </p>
+                      <p className="text-slate-600 dark:text-slate-400">
+                        {tr('مقدمة:', 'Served:')}{' '}
+                        <span className="font-num font-medium text-slate-800 dark:text-slate-200">
+                          {formatMoney(r.avgCostPerServed, currency)}
+                        </span>
+                      </p>
+                      <p className="font-bold text-teal-700 dark:text-teal-400">
+                        {tr('طالب:', 'Student:')}{' '}
+                        <span className="font-num">{formatMoney(r.avgCostPerStudent, currency)}</span>
+                      </p>
+                    </div>
                   </td>
                   <td className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>
                     <div className="inline-flex items-center gap-1">
