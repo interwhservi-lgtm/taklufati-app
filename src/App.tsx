@@ -46,6 +46,7 @@ interface OfflineQueueOp {
 const OFFLINE_CACHE_KEY = 'zaad_reports_cache_v2';
 const OFFLINE_QUEUE_KEY = 'zaad_offline_queue_v2';
 const THEME_KEY = 'zaad_theme';
+const DEFAULT_APP_TITLE = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
 
 function loadQueue(): OfflineQueueOp[] {
   try {
@@ -125,10 +126,20 @@ export default function App() {
   const applyWorkspace = useCallback((next: unknown) => {
     const payload = next as WorkspacePayload;
     if (!payload || !Array.isArray(payload.reports)) return;
-    lastKnownUpdateVersionRef.current = payload.latestUpdate?.version ?? null;
-    setWorkspace(payload);
+    const safeSettings = {
+      appTitle: payload.settings?.appTitle || DEFAULT_APP_TITLE,
+      currency: payload.settings?.currency || 'د.ج',
+      socialLinks: payload.settings?.socialLinks ?? {},
+      ...(payload.settings ?? {}),
+    };
+    const safePayload: WorkspacePayload = {
+      ...payload,
+      settings: safeSettings as WorkspacePayload['settings'],
+    };
+    lastKnownUpdateVersionRef.current = safePayload.latestUpdate?.version ?? null;
+    setWorkspace(safePayload);
     try {
-      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(payload));
+      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(safePayload));
     } catch {
       // ignore
     }
@@ -139,7 +150,7 @@ export default function App() {
 
     async function bootstrapSession() {
       let needsSetup = false;
-      let appTitle = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
+      let appTitle = DEFAULT_APP_TITLE;
 
       try {
         const statusRes = await fetch('/api/auth/status', { credentials: 'same-origin' });
@@ -166,7 +177,7 @@ export default function App() {
             setAuthStatus({
               loading: false,
               needsSetup: false,
-              appTitle: data.workspace.settings.appTitle || appTitle,
+              appTitle: data.workspace.settings?.appTitle || appTitle,
             });
             return;
           }
@@ -539,12 +550,17 @@ export default function App() {
     [workspace, authFetch, applyWorkspace, notify],
   );
 
-  const handleAuthenticated = (newToken: string, user: UserPublic, ws: WorkspacePayload) => {
+  const handleAuthenticated = (
+    newToken: string,
+    user: UserPublic,
+    ws: WorkspacePayload | null | undefined,
+  ) => {
     setToken(newToken);
     setIsAuthenticated(true);
     setCurrentUser(user);
-    applyWorkspace(ws);
-    setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: ws.settings.appTitle }));
+    if (ws) applyWorkspace(ws);
+    const nextAppTitle = ws?.settings?.appTitle || authStatus.appTitle || DEFAULT_APP_TITLE;
+    setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: nextAppTitle }));
     setActiveTab('meals');
     notify(`مرحباً ${user.fullName}`, 'ok');
   };
@@ -581,7 +597,7 @@ export default function App() {
         setAuthStatus({
           loading: false,
           needsSetup: Boolean(data.needsSetup),
-          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+          appTitle: data.appTitle ?? DEFAULT_APP_TITLE,
         });
       }
     } catch {
@@ -609,7 +625,7 @@ export default function App() {
       <>
         <AuthScreen
           needsSetup={authStatus.needsSetup}
-          appTitle={authStatus.appTitle}
+          appTitle={authStatus.appTitle || DEFAULT_APP_TITLE}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
           onAuthenticated={handleAuthenticated}
@@ -620,6 +636,9 @@ export default function App() {
   }
 
   const isAdmin = currentUser.role === 'admin';
+  const appTitle = workspace.settings?.appTitle || DEFAULT_APP_TITLE;
+  const currency = workspace.settings?.currency || 'د.ج';
+  const socialLinks = workspace.settings?.socialLinks ?? {};
 
   // Admin panel tab is STRICTLY excluded for storekeepers and department heads
   const navItems: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof Calculator }> = [
@@ -717,7 +736,7 @@ export default function App() {
         <header className="no-print hidden md:flex sticky top-0 z-20 h-14 px-6 lg:px-8 items-center justify-between gap-4 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-              {workspace.settings.appTitle}
+              {appTitle}
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
@@ -807,7 +826,7 @@ export default function App() {
               reports={workspace.reports}
               users={workspace.users}
               currentUser={currentUser}
-              currency={workspace.settings.currency}
+              currency={currency}
               initialEditReport={reportToEdit}
               onClearInitialEditReport={() => setReportToEdit(null)}
               onSaveReport={handleSaveReport}
@@ -820,8 +839,8 @@ export default function App() {
               reports={workspace.reports}
               users={workspace.users}
               currentUser={currentUser}
-              appTitle={workspace.settings.appTitle}
-              currency={workspace.settings.currency}
+              appTitle={appTitle}
+              currency={currency}
               onNotify={notify}
             />
           )}
@@ -848,8 +867,8 @@ export default function App() {
 
           {activeTab === 'contact' && (
             <ContactView
-              appTitle={workspace.settings.appTitle}
-              socialLinks={workspace.settings.socialLinks}
+              appTitle={appTitle}
+              socialLinks={socialLinks}
               isAdmin={isAdmin}
               onOpenAdminSettings={isAdmin ? () => setActiveTab('admin') : undefined}
             />
