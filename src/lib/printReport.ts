@@ -22,6 +22,7 @@ export interface PrintReportRow {
 }
 
 export interface PrintReportInput {
+  lang?: 'ar' | 'en';
   appTitle: string;
   periodTitle: string;
   ownerLabel: string;
@@ -43,16 +44,21 @@ const APP_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64
 </svg>`;
 
 export function buildPrintableReportHtml(input: PrintReportInput): string {
+  const isEn = input.lang === 'en';
+  const dir = isEn ? 'ltr' : 'rtl';
+  const align = isEn ? 'left' : 'right';
+  const oppositeAlign = isEn ? 'right' : 'left';
   const now = new Date();
-  const printDate = now.toLocaleDateString('ar-DZ', {
+  const printDate = now.toLocaleDateString(isEn ? 'en-US' : 'ar-DZ', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   });
-  const printTime = now.toLocaleTimeString('ar-DZ', {
+  const printTime = now.toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    hour12: false,
   });
 
   const summaryHtml = input.summaryCards
@@ -96,7 +102,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     : '';
 
   return `<!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="${isEn ? 'en' : 'ar'}" dir="${dir}">
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(input.periodTitle)}</title>
@@ -109,7 +115,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
       color: #0F172A;
       background: #FFFFFF;
-      direction: rtl;
+      direction: ${dir};
     }
     .header {
       display: flex;
@@ -126,7 +132,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     }
     .brand-title { font-size: 18px; font-weight: 800; color: #0F172A; margin: 0; }
     .brand-sub { font-size: 12px; color: #475569; margin: 3px 0 0; }
-    .meta { text-align: left; font-size: 11px; color: #334155; line-height: 1.7; }
+    .meta { text-align: ${oppositeAlign}; font-size: 11px; color: #334155; line-height: 1.7; }
     .meta strong { color: #0F172A; }
     .title-block { margin-bottom: 14px; }
     .title-block h1 { font-size: 17px; margin: 0 0 4px; color: #0F766E; }
@@ -144,7 +150,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       background: #F8FAFC;
     }
     .card-label { font-size: 11px; color: #475569; font-weight: 600; }
-    .card-val { font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 4px; direction: ltr; text-align: right; }
+    .card-val { font-size: 15px; font-weight: 800; color: #0F172A; margin-top: 4px; direction: ltr; text-align: ${align}; }
     .card-sub { font-size: 10px; color: #64748B; margin-top: 2px; }
     table {
       width: 100%;
@@ -154,7 +160,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     th, td {
       border: 1px solid #CBD5E1;
       padding: 7px 8px;
-      text-align: right;
+      text-align: ${align};
       vertical-align: middle;
     }
     th {
@@ -163,7 +169,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       color: #1E293B;
       white-space: nowrap;
     }
-    .num { direction: ltr; unicode-bidi: isolate; text-align: right; font-variant-numeric: tabular-nums; }
+    .num { direction: ltr; unicode-bidi: isolate; text-align: ${align}; font-variant-numeric: tabular-nums; }
     .sub { font-size: 9.5px; color: #64748B; margin-top: 2px; }
     .bold { font-weight: 700; }
     .emerald { color: #047857; }
@@ -211,25 +217,25 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
 </head>
 <body>
   <div class="print-toolbar">
-    <button type="button" class="print-btn" onclick="window.print()">طباعة / حفظ كـ PDF</button>
+    <button type="button" class="print-btn" onclick="window.print()">${isEn ? 'Print / Save PDF' : 'طباعة / حفظ كـ PDF'}</button>
   </div>
   <div class="header">
     <div class="brand">
       ${APP_LOGO_SVG}
       <div>
         <div class="brand-title">${escapeHtml(input.appTitle)}</div>
-        <div class="brand-sub">تقرير رسمي لتكلفة الوجبات المقدمة وحصة الطالب الواحد</div>
+        <div class="brand-sub">${isEn ? 'Official report of served meals cost and per-student share' : 'تقرير رسمي لتكلفة الوجبات المقدمة وحصة الطالب الواحد'}</div>
       </div>
     </div>
     <div class="meta">
-      <div><strong>تاريخ الطباعة:</strong> ${escapeHtml(printDate)}</div>
-      <div><strong>وقت الطباعة:</strong> <span class="num">${escapeHtml(printTime)}</span></div>
+      <div><strong>${isEn ? 'Print date:' : 'تاريخ الطباعة:'}</strong> ${escapeHtml(printDate)}</div>
+      <div><strong>${isEn ? 'Print time:' : 'وقت الطباعة:'}</strong> <span class="num">${escapeHtml(printTime)}</span></div>
     </div>
   </div>
 
   <div class="title-block">
     <h1>${escapeHtml(input.periodTitle)}</h1>
-    <p>المسؤول / الوحدة: ${escapeHtml(input.ownerLabel)}</p>
+    <p>${isEn ? 'Responsible / Unit:' : 'المسؤول / الوحدة:'} ${escapeHtml(input.ownerLabel)}</p>
   </div>
 
   <div class="cards">${summaryHtml}</div>
@@ -237,29 +243,29 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   <table>
     <thead>
       <tr>
-        <th>الفترة</th>
-        <th>فطور الصباح</th>
-        <th>وجبة الغداء</th>
-        <th>وجبة العشاء</th>
-        <th>المطهية / المقدمة</th>
-        <th>عدد الطلبة</th>
-        <th>إجمالي المبلغ</th>
-        <th>تكلفة الطالب</th>
+        <th>${isEn ? 'Period' : 'الفترة'}</th>
+        <th>${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
+        <th>${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
+        <th>${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
+        <th>${isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}</th>
+        <th>${isEn ? 'Students' : 'عدد الطلبة'}</th>
+        <th>${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
+        <th>${isEn ? 'Cost / Student' : 'تكلفة الطالب'}</th>
       </tr>
     </thead>
     <tbody>
-      ${bodyRows || '<tr><td colspan="8" style="text-align:center;padding:20px;color:#64748B;">لا توجد بيانات مسجلة ضمن هذه الفترة.</td></tr>'}
+      ${bodyRows || `<tr><td colspan="8" style="text-align:center;padding:20px;color:#64748B;">${isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}</td></tr>`}
       ${grandHtml}
     </tbody>
   </table>
 
   <div class="signatures">
     <div>
-      <div>إمضاء المسؤول / أمين المخزني</div>
+      <div>${isEn ? 'Officer / Storekeeper Signature' : 'إمضاء المسؤول / أمين المخزني'}</div>
       <div class="sig-line"></div>
     </div>
     <div>
-      <div>إمضاء رئيس المصلحة / المدير</div>
+      <div>${isEn ? 'Department Head / Admin Signature' : 'إمضاء رئيس المصلحة / المدير'}</div>
       <div class="sig-line"></div>
     </div>
   </div>

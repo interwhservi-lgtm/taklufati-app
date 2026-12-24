@@ -1,13 +1,20 @@
 import { BrandLogo } from './BrandLogo.tsx';
 import type { PrintReportInput } from '../lib/printReport.ts';
+import type { Language } from '../lib/i18n.tsx';
 
 interface PrintableReportSheetProps {
   data: PrintReportInput;
   printedAt: Date;
+  lang?: Language;
 }
 
-export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetProps) {
-  const printDate = printedAt.toLocaleDateString('ar-DZ', {
+export function PrintableReportSheet({
+  data,
+  printedAt,
+  lang = 'ar',
+}: PrintableReportSheetProps) {
+  const isEn = lang === 'en';
+  const printDate = printedAt.toLocaleDateString(isEn ? 'en-US' : 'ar-DZ', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
@@ -19,9 +26,12 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
     hour12: false,
   });
 
+  const alignClass = isEn ? 'text-left' : 'text-right';
+  const metaAlignClass = isEn ? 'text-right' : 'text-left';
+
   return (
     <div
-      dir="rtl"
+      dir={isEn ? 'ltr' : 'rtl'}
       className="bg-white text-slate-900 p-6 sm:p-8 print:p-0 font-sans"
     >
       {/* Header with logo, title, print date & time */}
@@ -33,16 +43,23 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
               {data.appTitle}
             </p>
             <p className="text-xs text-slate-600 mt-0.5">
-              تقرير رسمي لتكلفة الوجبات المقدمة وحصة الطالب الواحد
+              {isEn
+                ? 'Official report of served meals cost and per-student share'
+                : 'تقرير رسمي لتكلفة الوجبات المقدمة وحصة الطالب الواحد'}
             </p>
           </div>
         </div>
-        <div className="text-left text-xs text-slate-700 space-y-1 shrink-0">
+        <div className={`${metaAlignClass} text-xs text-slate-700 space-y-1 shrink-0`}>
           <p>
-            <strong className="text-slate-900">تاريخ الطباعة:</strong> {printDate}
+            <strong className="text-slate-900">
+              {isEn ? 'Print date:' : 'تاريخ الطباعة:'}
+            </strong>{' '}
+            {printDate}
           </p>
           <p>
-            <strong className="text-slate-900">وقت الطباعة:</strong>{' '}
+            <strong className="text-slate-900">
+              {isEn ? 'Print time:' : 'وقت الطباعة:'}
+            </strong>{' '}
             <span className="font-num">{printTime}</span>
           </p>
         </div>
@@ -54,7 +71,7 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
           {data.periodTitle}
         </h2>
         <p className="text-xs text-slate-600 mt-0.5">
-          المسؤول / الوحدة: {data.ownerLabel}
+          {isEn ? 'Responsible / Unit:' : 'المسؤول / الوحدة:'} {data.ownerLabel}
         </p>
       </div>
 
@@ -66,7 +83,7 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
             className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5"
           >
             <p className="text-[11px] font-semibold text-slate-600">{c.label}</p>
-            <p className="mt-1 font-num text-sm font-extrabold text-slate-900 text-right">
+            <p className={`mt-1 font-num text-sm font-extrabold text-slate-900 ${alignClass}`}>
               {c.value}
             </p>
             <p className="mt-0.5 text-[10px] text-slate-500">{c.sub}</p>
@@ -76,17 +93,33 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[11px] text-right">
+        <table className={`w-full border-collapse text-[11px] ${alignClass}`}>
           <thead>
             <tr className="bg-slate-100 text-slate-800">
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">الفترة</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">فطور الصباح</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">وجبة الغداء</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">وجبة العشاء</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">المطهية / المقدمة</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">عدد الطلبة</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">إجمالي المبلغ</th>
-              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">تكلفة الطالب</th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Period' : 'الفترة'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Breakfast' : 'فطور الصباح'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Lunch' : 'وجبة الغداء'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Dinner' : 'وجبة العشاء'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Students' : 'عدد الطلبة'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Total Amount' : 'إجمالي المبلغ'}
+              </th>
+              <th className="border border-slate-300 py-2 px-2.5 font-bold whitespace-nowrap">
+                {isEn ? 'Cost / Student' : 'تكلفة الطالب'}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -97,27 +130,27 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
                     {r.label}
                   </td>
                   <td className="border border-slate-300 py-2 px-2.5 whitespace-nowrap">
-                    <div className="font-num font-semibold text-right">{r.breakfastText}</div>
+                    <div className={`font-num font-semibold ${alignClass}`}>{r.breakfastText}</div>
                     <div className="text-[10px] text-slate-500">{r.breakfastSub}</div>
                   </td>
                   <td className="border border-slate-300 py-2 px-2.5 whitespace-nowrap">
-                    <div className="font-num font-semibold text-right">{r.lunchText}</div>
+                    <div className={`font-num font-semibold ${alignClass}`}>{r.lunchText}</div>
                     <div className="text-[10px] text-slate-500">{r.lunchSub}</div>
                   </td>
                   <td className="border border-slate-300 py-2 px-2.5 whitespace-nowrap">
-                    <div className="font-num font-semibold text-right">{r.dinnerText}</div>
+                    <div className={`font-num font-semibold ${alignClass}`}>{r.dinnerText}</div>
                     <div className="text-[10px] text-slate-500">{r.dinnerSub}</div>
                   </td>
-                  <td className="border border-slate-300 py-2 px-2.5 font-num text-right whitespace-nowrap">
+                  <td className={`border border-slate-300 py-2 px-2.5 font-num ${alignClass} whitespace-nowrap`}>
                     {r.cookedServed}
                   </td>
-                  <td className="border border-slate-300 py-2 px-2.5 font-num text-right whitespace-nowrap">
+                  <td className={`border border-slate-300 py-2 px-2.5 font-num ${alignClass} whitespace-nowrap`}>
                     {r.students}
                   </td>
-                  <td className="border border-slate-300 py-2 px-2.5 font-num font-bold text-emerald-700 text-right whitespace-nowrap">
+                  <td className={`border border-slate-300 py-2 px-2.5 font-num font-bold text-emerald-700 ${alignClass} whitespace-nowrap`}>
                     {r.totalAmount}
                   </td>
-                  <td className="border border-slate-300 py-2 px-2.5 font-num font-bold text-teal-700 text-right whitespace-nowrap">
+                  <td className={`border border-slate-300 py-2 px-2.5 font-num font-bold text-teal-700 ${alignClass} whitespace-nowrap`}>
                     {r.avgCost}
                   </td>
                 </tr>
@@ -125,7 +158,7 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
             ) : (
               <tr>
                 <td colSpan={8} className="border border-slate-300 py-6 text-center text-slate-500">
-                  لا توجد بيانات مسجلة ضمن هذه الفترة.
+                  {isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}
                 </td>
               </tr>
             )}
@@ -134,25 +167,25 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
                 <td className="border border-slate-300 py-2.5 px-2.5 text-slate-900">
                   {data.grandRow.label}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num ${alignClass}`}>
                   {data.grandRow.breakfastText}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num ${alignClass}`}>
                   {data.grandRow.lunchText}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num ${alignClass}`}>
                   {data.grandRow.dinnerText}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num ${alignClass}`}>
                   {data.grandRow.cookedServed}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num ${alignClass}`}>
                   {data.grandRow.students}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-emerald-700 text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num text-emerald-700 ${alignClass}`}>
                   {data.grandRow.totalAmount}
                 </td>
-                <td className="border border-slate-300 py-2.5 px-2.5 font-num text-teal-700 text-right">
+                <td className={`border border-slate-300 py-2.5 px-2.5 font-num text-teal-700 ${alignClass}`}>
                   {data.grandRow.avgCost}
                 </td>
               </tr>
@@ -164,11 +197,11 @@ export function PrintableReportSheet({ data, printedAt }: PrintableReportSheetPr
       {/* Signatures */}
       <div className="grid grid-cols-2 gap-12 mt-12 text-center text-xs font-bold text-slate-800 print-break-inside-avoid">
         <div>
-          <p>إمضاء المسؤول / أمين المخزني</p>
+          <p>{isEn ? 'Officer / Storekeeper Signature' : 'إمضاء المسؤول / أمين المخزني'}</p>
           <div className="mt-12 border-t border-slate-500 w-44 mx-auto" />
         </div>
         <div>
-          <p>إمضاء رئيس المصلحة / المدير</p>
+          <p>{isEn ? 'Department Head / Admin Signature' : 'إمضاء رئيس المصلحة / المدير'}</p>
           <div className="mt-12 border-t border-slate-500 w-44 mx-auto" />
         </div>
       </div>

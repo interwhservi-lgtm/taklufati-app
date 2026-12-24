@@ -1,27 +1,34 @@
 import { useEffect, useState } from 'react';
 import { CalendarDays, Clock } from 'lucide-react';
+import { useLanguage, type Language } from '../lib/i18n.tsx';
 
 interface LiveDateTimeProps {
   variant?: 'bar' | 'compact';
   className?: string;
 }
 
-function formatHijriDate(date: Date, includeWeekday: boolean): string {
+function formatHijriDate(date: Date, includeWeekday: boolean, lang: Language): string {
   const options: Intl.DateTimeFormatOptions = {
     weekday: includeWeekday ? 'long' : undefined,
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   };
-  const locales = [
-    'ar-DZ-u-ca-islamic-umalqura-nu-latn',
-    'ar-SA-u-ca-islamic-umalqura-nu-latn',
-    'ar-u-ca-islamic-nu-latn',
-  ];
+  const locales =
+    lang === 'en'
+      ? ['en-US-u-ca-islamic-umalqura', 'en-u-ca-islamic']
+      : [
+          'ar-DZ-u-ca-islamic-umalqura-nu-latn',
+          'ar-SA-u-ca-islamic-umalqura-nu-latn',
+          'ar-u-ca-islamic-nu-latn',
+        ];
   for (const loc of locales) {
     try {
       const formatted = new Intl.DateTimeFormat(loc, options).format(date);
       if (formatted) {
+        if (lang === 'en') {
+          return /ah/i.test(formatted) ? formatted : `${formatted} AH`;
+        }
         return formatted.includes('هـ') ? formatted : `${formatted} هـ`;
       }
     } catch {
@@ -32,6 +39,7 @@ function formatHijriDate(date: Date, includeWeekday: boolean): string {
 }
 
 export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimeProps) {
+  const { lang } = useLanguage();
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -39,9 +47,9 @@ export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimePr
     return () => window.clearInterval(id);
   }, []);
 
-  const hijriText = formatHijriDate(now, variant === 'bar');
+  const hijriText = formatHijriDate(now, variant === 'bar', lang);
 
-  const gregorianText = now.toLocaleDateString('ar-DZ', {
+  const gregorianText = now.toLocaleDateString(lang === 'en' ? 'en-US' : 'ar-DZ', {
     year: 'numeric',
     month: variant === 'bar' ? 'long' : 'short',
     day: 'numeric',
@@ -88,7 +96,7 @@ export function LiveDateTime({ variant = 'bar', className = '' }: LiveDateTimePr
     >
       <div className="inline-flex items-center gap-2 whitespace-nowrap">
         <CalendarDays className="h-4 w-4 text-teal-700 dark:text-teal-400 shrink-0" />
-        <div className="flex flex-col leading-tight text-right">
+        <div className={`flex flex-col leading-tight ${lang === 'en' ? 'text-left' : 'text-right'}`}>
           {hijriText && (
             <span className="text-[11px] font-semibold text-slate-900 dark:text-white">
               {hijriText}

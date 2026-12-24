@@ -11,7 +11,6 @@ import {
   Sun,
 } from 'lucide-react';
 import {
-  ROLE_LABELS,
   computeMealEntry,
   computeReportTotals,
   type DailyReport,
@@ -32,6 +31,14 @@ import {
   getSeenUpdateVersion,
   setSeenUpdateVersion,
 } from './components/AppUpdateBanner.tsx';
+import {
+  LanguageToggle,
+  getBrandName,
+  getDisplayAppTitle,
+  getDisplayCurrency,
+  getRoleLabel,
+  useLanguage,
+} from './lib/i18n.tsx';
 import { OfflineIndicator, useOnlineStatus } from './lib/usePWAInstall.tsx';
 
 type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
@@ -46,7 +53,6 @@ interface OfflineQueueOp {
 const OFFLINE_CACHE_KEY = 'zaad_reports_cache_v2';
 const OFFLINE_QUEUE_KEY = 'zaad_offline_queue_v2';
 const THEME_KEY = 'zaad_theme';
-const DEFAULT_APP_TITLE = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
 
 function loadQueue(): OfflineQueueOp[] {
   try {
@@ -69,6 +75,7 @@ function saveQueue(ops: OfflineQueueOp[]): void {
 }
 
 export default function App() {
+  const { lang, tr } = useLanguage();
   const isOnline = useOnlineStatus();
   const [authStatus, setAuthStatus] = useState<{
     loading: boolean;
@@ -126,20 +133,10 @@ export default function App() {
   const applyWorkspace = useCallback((next: unknown) => {
     const payload = next as WorkspacePayload;
     if (!payload || !Array.isArray(payload.reports)) return;
-    const safeSettings = {
-      appTitle: payload.settings?.appTitle || DEFAULT_APP_TITLE,
-      currency: payload.settings?.currency || 'د.ج',
-      socialLinks: payload.settings?.socialLinks ?? {},
-      ...(payload.settings ?? {}),
-    };
-    const safePayload: WorkspacePayload = {
-      ...payload,
-      settings: safeSettings as WorkspacePayload['settings'],
-    };
-    lastKnownUpdateVersionRef.current = safePayload.latestUpdate?.version ?? null;
-    setWorkspace(safePayload);
+    lastKnownUpdateVersionRef.current = payload.latestUpdate?.version ?? null;
+    setWorkspace(payload);
     try {
-      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(safePayload));
+      localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(payload));
     } catch {
       // ignore
     }
@@ -150,11 +147,12 @@ export default function App() {
 
     async function bootstrapSession() {
       let needsSetup = false;
-      let appTitle = DEFAULT_APP_TITLE;
+      let appTitle = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
 
       try {
         const statusRes = await fetch('/api/auth/status', { credentials: 'same-origin' });
-        if (statusRes.ok) {
+        const statusType = statusRes.headers.get('content-type') ?? '';
+        if (statusRes.ok && statusType.includes('application/json')) {
           const data = (await statusRes.json()) as { needsSetup?: boolean; appTitle?: string };
           needsSetup = Boolean(data.needsSetup);
           if (data.appTitle) appTitle = data.appTitle;
@@ -168,7 +166,8 @@ export default function App() {
           credentials: 'same-origin',
           headers: { 'X-Requested-With': 'taklufati-spa' },
         });
-        if (meRes.ok && active) {
+        const meType = meRes.headers.get('content-type') ?? '';
+        if (meRes.ok && meType.includes('application/json') && active) {
           const data = (await meRes.json()) as { user?: UserPublic; workspace?: WorkspacePayload };
           if (data.user && data.workspace) {
             setCurrentUser(data.user);
@@ -177,7 +176,7 @@ export default function App() {
             setAuthStatus({
               loading: false,
               needsSetup: false,
-              appTitle: data.workspace.settings?.appTitle || appTitle,
+              appTitle: data.workspace.settings.appTitle || appTitle,
             });
             return;
           }
@@ -217,11 +216,17 @@ export default function App() {
         setToken(null);
         setIsAuthenticated(false);
         setCurrentUser(null);
-        notify('انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.', 'err');
+        notify(
+          tr(
+            'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.',
+            'Your session expired. Please sign in again.',
+          ),
+          'err',
+        );
       }
       return res;
     },
-    [token, notify],
+    [token, notify, tr],
   );
 
   // Flush offline queue automatically when online
@@ -252,9 +257,21 @@ export default function App() {
         setPendingOps([]);
         if (data.workspace) applyWorkspace(data.workspace);
         if (data.syncWarning) {
-          notify(`تمت المزامنة مع الخادم لكن تعذّر الحفظ في Supabase: ${data.syncWarning}`, 'err');
+          notify(
+            tr(
+              `تمت المزامنة مع الخادم لكن تعذّر الحفظ في Supabase: ${data.syncWarning}`,
+              `Synced to server, but Supabase sync failed: ${data.syncWarning}`,
+            ),
+            'err',
+          );
         } else if ((data.syncedCount ?? 0) > 0) {
-          notify(`تمت مزامنة ${data.syncedCount} تقرير مع الخادم بنجاح.`, 'ok');
+          notify(
+            tr(
+              `تمت مزامنة ${data.syncedCount} تقرير مع الخادم بنجاح.`,
+              `Synced ${data.syncedCount} report(s) with the server.`,
+            ),
+            'ok',
+          );
         }
       }
     } catch {
@@ -262,7 +279,7 @@ export default function App() {
     } finally {
       setSyncing(false);
     }
-  }, [isAuthenticated, token, applyWorkspace, notify]);
+  }, [isAuthenticated, token, applyWorkspace, notify, tr]);
 
   useEffect(() => {
     if (isOnline && isAuthenticated && pendingOps.length > 0) {
@@ -286,7 +303,8 @@ export default function App() {
           headers,
           signal: controller.signal,
         });
-        if (!res.ok || !res.body) return;
+        const eventContentType = res.headers.get('content-type') ?? '';
+        if (!res.ok || !res.body || !eventContentType.includes('text/event-stream')) return;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -311,7 +329,7 @@ export default function App() {
                 applyWorkspace(nextWs);
                 if (nextVersion && nextVersion !== prevVersion) {
                   setDismissedUpdateVersion(null);
-                  notify('يوجد تحديث جديد متاح للتطبيق!', 'ok');
+                  notify(tr('يوجد تحديث جديد متاح للتطبيق!', 'A new app update is available!'), 'ok');
                 }
               }
             } else if (block.includes('event: sync')) {
@@ -331,7 +349,46 @@ export default function App() {
 
     void listenEvents();
     return () => controller.abort();
-  }, [isAuthenticated, token, applyWorkspace, notify]);
+  }, [isAuthenticated, token, applyWorkspace, notify, tr]);
+
+  // Refresh workspace when returning to the tab (keeps Vercel serverless deployments synced without long SSE streams)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let lastRefreshAt = Date.now();
+    const MIN_REFRESH_INTERVAL_MS = 15000;
+
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'hidden' || !navigator.onLine) return;
+      if (Date.now() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS) return;
+      lastRefreshAt = Date.now();
+
+      const headers: Record<string, string> = { 'X-Requested-With': 'taklufati-spa' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const prevVersion = lastKnownUpdateVersionRef.current;
+      void fetch('/api/workspace', { credentials: 'same-origin', headers })
+        .then(async (res) => {
+          if (!res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return;
+          const nextWs = (await res.json()) as WorkspacePayload;
+          const nextVersion = nextWs.latestUpdate?.version ?? null;
+          applyWorkspace(nextWs);
+          if (nextVersion && nextVersion !== prevVersion) {
+            setDismissedUpdateVersion(null);
+            notify(tr('يوجد تحديث جديد متاح للتطبيق!', 'A new app update is available!'), 'ok');
+          }
+        })
+        .catch(() => {
+          // ignore transient network errors
+        });
+    };
+
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => {
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+    };
+  }, [isAuthenticated, token, applyWorkspace, notify, tr]);
 
   // Detect real Service Worker / build updates safely
   useEffect(() => {
@@ -411,18 +468,21 @@ export default function App() {
       } else if (hasSwUpdate) {
         await handleApplySwUpdate();
       } else {
-        notify('التطبيق محدث بالفعل إلى آخر إصدار.', 'ok');
+        notify(tr('التطبيق محدث بالفعل إلى آخر إصدار.', 'The app is already up to date.'), 'ok');
       }
     } catch {
       if (hasSwUpdate) {
         await handleApplySwUpdate();
       } else {
-        notify('تعذّر جلب تفاصيل التحديث حالياً.', 'err');
+        notify(
+          tr('تعذّر جلب تفاصيل التحديث حالياً.', 'Unable to load update details right now.'),
+          'err',
+        );
       }
     } finally {
       setApplyingUpdate(false);
     }
-  }, [workspace?.latestUpdate, isAuthenticated, authFetch, applyWorkspace, hasSwUpdate, handleApplySwUpdate, notify]);
+  }, [workspace?.latestUpdate, isAuthenticated, authFetch, applyWorkspace, hasSwUpdate, handleApplySwUpdate, notify, tr]);
 
   const handleSaveReport = useCallback(
     async (input: {
@@ -550,17 +610,12 @@ export default function App() {
     [workspace, authFetch, applyWorkspace, notify],
   );
 
-  const handleAuthenticated = (
-    newToken: string,
-    user: UserPublic,
-    ws: WorkspacePayload | null | undefined,
-  ) => {
+  const handleAuthenticated = (newToken: string, user: UserPublic, ws: WorkspacePayload) => {
     setToken(newToken);
     setIsAuthenticated(true);
     setCurrentUser(user);
-    if (ws) applyWorkspace(ws);
-    const nextAppTitle = ws?.settings?.appTitle || authStatus.appTitle || DEFAULT_APP_TITLE;
-    setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: nextAppTitle }));
+    applyWorkspace(ws);
+    setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: ws.settings.appTitle }));
     setActiveTab('meals');
     notify(`مرحباً ${user.fullName}`, 'ok');
   };
@@ -592,12 +647,12 @@ export default function App() {
     }
     try {
       const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
-      if (res.ok) {
+      if (res.ok && (res.headers.get('content-type') ?? '').includes('application/json')) {
         const data = (await res.json()) as { needsSetup?: boolean; appTitle?: string };
         setAuthStatus({
           loading: false,
           needsSetup: Boolean(data.needsSetup),
-          appTitle: data.appTitle ?? DEFAULT_APP_TITLE,
+          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
         });
       }
     } catch {
@@ -613,7 +668,7 @@ export default function App() {
             <BrandLogo size={48} />
           </div>
           <p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-400">
-            جارٍ تحميل تكلفتي...
+            {tr('جارٍ تحميل تكلفتي...', 'Loading Taklufati...')}
           </p>
         </div>
       </div>
@@ -625,7 +680,7 @@ export default function App() {
       <>
         <AuthScreen
           needsSetup={authStatus.needsSetup}
-          appTitle={authStatus.appTitle || DEFAULT_APP_TITLE}
+          appTitle={authStatus.appTitle}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
           onAuthenticated={handleAuthenticated}
@@ -636,30 +691,33 @@ export default function App() {
   }
 
   const isAdmin = currentUser.role === 'admin';
-  const appTitle = workspace.settings?.appTitle || DEFAULT_APP_TITLE;
-  const currency = workspace.settings?.currency || 'د.ج';
-  const socialLinks = workspace.settings?.socialLinks ?? {};
+  const brandName = getBrandName(lang);
+  const displayTitle = getDisplayAppTitle(workspace.settings.appTitle, lang);
+  const displayCurrency = getDisplayCurrency(workspace.settings.currency, lang);
+  const roleLabel = getRoleLabel(currentUser.role, lang);
 
   // Admin panel tab is STRICTLY excluded for storekeepers and department heads
   const navItems: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof Calculator }> = [
-    { id: 'meals', label: 'الوجبات اليومية', shortLabel: 'الوجبات', icon: Calculator },
-    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: BarChart3 },
-    ...(isAdmin ? [{ id: 'admin' as const, label: 'لوحة المدير', shortLabel: 'المدير', icon: Shield }] : []),
-    { id: 'contact', label: 'تواصل معي', shortLabel: 'تواصل', icon: MessageCircle },
+    { id: 'meals', label: tr('الوجبات اليومية', 'Daily Meals'), shortLabel: tr('الوجبات', 'Meals'), icon: Calculator },
+    { id: 'reports', label: tr('التقارير', 'Reports'), shortLabel: tr('التقارير', 'Reports'), icon: BarChart3 },
+    ...(isAdmin
+      ? [{ id: 'admin' as const, label: tr('لوحة المدير', 'Admin Panel'), shortLabel: tr('المدير', 'Admin'), icon: Shield }]
+      : []),
+    { id: 'contact', label: tr('تواصل معي', 'Contact'), shortLabel: tr('تواصل', 'Contact'), icon: MessageCircle },
   ];
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 flex">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden md:flex md:w-64 md:flex-col border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 sticky top-0 h-screen">
+      <aside className="no-print hidden md:flex md:w-64 md:flex-col border-e border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 sticky top-0 h-screen">
         <div className="px-5 py-5 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
           <BrandLogo size={38} />
           <div className="min-w-0">
             <p className="font-display text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
-              تكلفتي
+              {brandName}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {ROLE_LABELS[currentUser.role]}
+              {roleLabel}
             </p>
           </div>
         </div>
@@ -695,7 +753,7 @@ export default function App() {
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 min-h-[40px]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              <span>مزامنة ({pendingOps.length})</span>
+              <span>{tr(`مزامنة (${pendingOps.length})`, `Sync (${pendingOps.length})`)}</span>
             </button>
           )}
           <div className="flex items-center justify-between gap-2 px-2 py-2">
@@ -707,7 +765,7 @@ export default function App() {
               type="button"
               onClick={() => setDarkMode((d) => !d)}
               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-              aria-label="تبديل المظهر"
+              aria-label={tr('تبديل المظهر', 'Toggle theme')}
             >
               {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -718,7 +776,7 @@ export default function App() {
             className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
           >
             <KeyRound className="h-4 w-4" />
-            <span>تغيير كلمة المرور</span>
+            <span>{tr('تغيير كلمة المرور', 'Change Password')}</span>
           </button>
           <button
             type="button"
@@ -726,7 +784,7 @@ export default function App() {
             className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
           >
             <LogOut className="h-4 w-4" />
-            <span>تسجيل الخروج</span>
+            <span>{tr('تسجيل الخروج', 'Sign Out')}</span>
           </button>
         </div>
       </aside>
@@ -736,16 +794,25 @@ export default function App() {
         <header className="no-print hidden md:flex sticky top-0 z-20 h-14 px-6 lg:px-8 items-center justify-between gap-4 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-              {appTitle}
+              {displayTitle}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <LiveDateTime variant="bar" />
+            <LanguageToggle />
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              aria-label={
+                darkMode
+                  ? tr('تفعيل الوضع النهاري', 'Enable light mode')
+                  : tr('تفعيل الوضع الليلي', 'Enable dark mode')
+              }
+              title={
+                darkMode
+                  ? tr('تفعيل الوضع النهاري', 'Enable light mode')
+                  : tr('تفعيل الوضع الليلي', 'Enable dark mode')
+              }
               className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-w-[36px] min-h-[36px]"
             >
               {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
@@ -754,11 +821,11 @@ export default function App() {
         </header>
 
         <header className="no-print md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-          <div className="h-12 px-4 flex items-center justify-between gap-3">
+          <div className="h-12 px-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <BrandLogo size={26} />
-              <span className="font-display text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-                تكلفتي · {ROLE_LABELS[currentUser.role]}
+              <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+                {brandName} · {roleLabel}
               </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -766,33 +833,34 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void flushOfflineQueue()}
-                  className="rounded-lg p-2 text-amber-600 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                  aria-label="مزامنة التقارير"
+                  className="rounded-lg p-2 text-amber-600 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                  aria-label={tr('مزامنة التقارير', 'Sync reports')}
                 >
                   <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
                 </button>
               )}
+              <LanguageToggle compact className="min-w-0 px-1.5 min-h-[34px]" />
               <button
                 type="button"
                 onClick={() => setShowPasswordModal(true)}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                aria-label="تغيير كلمة المرور"
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                aria-label={tr('تغيير كلمة المرور', 'Change password')}
               >
                 <KeyRound className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={() => setDarkMode((d) => !d)}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                aria-label="تبديل المظهر"
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                aria-label={tr('تبديل المظهر', 'Toggle theme')}
               >
                 {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
               </button>
               <button
                 type="button"
                 onClick={() => void handleLogout()}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                aria-label="تسجيل الخروج"
+                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                aria-label={tr('تسجيل الخروج', 'Sign out')}
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -826,7 +894,7 @@ export default function App() {
               reports={workspace.reports}
               users={workspace.users}
               currentUser={currentUser}
-              currency={currency}
+              currency={displayCurrency}
               initialEditReport={reportToEdit}
               onClearInitialEditReport={() => setReportToEdit(null)}
               onSaveReport={handleSaveReport}
@@ -839,8 +907,8 @@ export default function App() {
               reports={workspace.reports}
               users={workspace.users}
               currentUser={currentUser}
-              appTitle={appTitle}
-              currency={currency}
+              appTitle={displayTitle}
+              currency={displayCurrency}
               onNotify={notify}
             />
           )}
@@ -867,8 +935,8 @@ export default function App() {
 
           {activeTab === 'contact' && (
             <ContactView
-              appTitle={appTitle}
-              socialLinks={socialLinks}
+              appTitle={displayTitle}
+              socialLinks={workspace.settings.socialLinks}
               isAdmin={isAdmin}
               onOpenAdminSettings={isAdmin ? () => setActiveTab('admin') : undefined}
             />
@@ -881,7 +949,7 @@ export default function App() {
         className={`no-print md:hidden fixed bottom-0 inset-x-0 z-30 h-14 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid items-center ${
           navItems.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
         }`}
-        aria-label="التنقل الرئيسي"
+        aria-label={tr('التنقل الرئيسي', 'Primary navigation')}
       >
         {navItems.map((item) => {
           const Icon = item.icon;

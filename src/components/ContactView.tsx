@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { isSafeHttpUrl, normalizeWhatsAppUrl, type SocialLinks } from '../types.ts';
+import { getDisplayContactNote, useLanguage } from '../lib/i18n.tsx';
 
 interface ContactViewProps {
   appTitle: string;
@@ -23,11 +24,13 @@ export function ContactView({
   isAdmin,
   onOpenAdminSettings,
 }: ContactViewProps) {
+  const { lang, tr } = useLanguage();
+
   const platforms: SocialItem[] = [
     {
       key: 'facebook',
-      name: 'فيسبوك',
-      subtitle: 'صفحتنا الرسمية على Facebook',
+      name: tr('فيسبوك', 'Facebook'),
+      subtitle: tr('صفحتنا الرسمية على Facebook', 'Our official Facebook page'),
       href: isSafeHttpUrl(socialLinks.facebook) ? socialLinks.facebook : '',
       accent: 'text-[#1877F2]',
       icon: (
@@ -38,8 +41,8 @@ export function ContactView({
     },
     {
       key: 'instagram',
-      name: 'إنستغرام',
-      subtitle: 'تابعنا على Instagram',
+      name: tr('إنستغرام', 'Instagram'),
+      subtitle: tr('تابعنا على Instagram', 'Follow us on Instagram'),
       href: isSafeHttpUrl(socialLinks.instagram) ? socialLinks.instagram : '',
       accent: 'text-[#E1306C]',
       icon: (
@@ -52,8 +55,8 @@ export function ContactView({
     },
     {
       key: 'youtube',
-      name: 'يوتيوب',
-      subtitle: 'شروحات وفيديوهات على YouTube',
+      name: tr('يوتيوب', 'YouTube'),
+      subtitle: tr('شروحات وفيديوهات على YouTube', 'Guides and videos on YouTube'),
       href: isSafeHttpUrl(socialLinks.youtube) ? socialLinks.youtube : '',
       accent: 'text-[#FF0000]',
       icon: (
@@ -64,8 +67,8 @@ export function ContactView({
     },
     {
       key: 'tiktok',
-      name: 'تيك توك',
-      subtitle: 'مقاطع سريعة على TikTok',
+      name: tr('تيك توك', 'TikTok'),
+      subtitle: tr('مقاطع سريعة على TikTok', 'Short clips on TikTok'),
       href: isSafeHttpUrl(socialLinks.tiktok) ? socialLinks.tiktok : '',
       accent: 'text-slate-900 dark:text-white',
       icon: (
@@ -76,8 +79,8 @@ export function ContactView({
     },
     {
       key: 'telegram',
-      name: 'تيليغرام',
-      subtitle: 'تواصل مباشر أو قناة Telegram',
+      name: tr('تيليغرام', 'Telegram'),
+      subtitle: tr('تواصل مباشر أو قناة Telegram', 'Direct message or Telegram channel'),
       href: isSafeHttpUrl(socialLinks.telegram) ? socialLinks.telegram : '',
       accent: 'text-[#229ED9]',
       icon: (
@@ -88,8 +91,8 @@ export function ContactView({
     },
     {
       key: 'whatsapp',
-      name: 'واتساب',
-      subtitle: 'مراسلة فورية عبر WhatsApp',
+      name: tr('واتساب', 'WhatsApp'),
+      subtitle: tr('مراسلة فورية عبر WhatsApp', 'Instant messaging via WhatsApp'),
       href: normalizeWhatsAppUrl(socialLinks.whatsapp),
       accent: 'text-[#25D366]',
       icon: (
@@ -108,10 +111,10 @@ export function ContactView({
         <div>
           <p className="text-xs font-medium text-teal-700 dark:text-teal-400">{appTitle}</p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            تواصل معي
+            {tr('تواصل معي', 'Contact')}
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
-            {socialLinks.contactNote}
+            {getDisplayContactNote(socialLinks.contactNote, lang)}
           </p>
         </div>
         {isAdmin && onOpenAdminSettings && (
@@ -120,7 +123,7 @@ export function ContactView({
             onClick={onOpenAdminSettings}
             className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
           >
-            تعديل الروابط
+            {tr('تعديل الروابط', 'Edit Links')}
           </button>
         )}
       </div>
@@ -138,7 +141,7 @@ export function ContactView({
                     {platform.name}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {platform.href ? platform.subtitle : 'لم يُضَف الرابط بعد'}
+                    {platform.href ? platform.subtitle : tr('لم يُضَف الرابط بعد', 'Not added yet')}
                   </p>
                 </div>
               </div>
@@ -175,7 +178,10 @@ export function ContactView({
 
       {!anyConfigured && isAdmin && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          يمكنك إضافة روابط فيسبوك وإنستغرام ويوتيوب وتيك توك وتيليغرام وواتساب من «لوحة المدير» ← «الإعدادات والتواصل».
+          {tr(
+            'يمكنك إضافة روابط فيسبوك وإنستغرام ويوتيوب وتيك توك وتيليغرام وواتساب من «لوحة المدير» ← «الإعدادات والتواصل».',
+            'You can add Facebook, Instagram, YouTube, TikTok, Telegram, and WhatsApp links from Admin Panel → Settings & Contact.',
+          )}
         </p>
       )}
     </div>

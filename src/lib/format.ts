@@ -1,3 +1,5 @@
+import type { Language } from './i18n.tsx';
+
 export function formatMoney(value: number, currency = 'د.ج'): string {
   const num = Number.isFinite(value) ? value : 0;
   return `${num.toLocaleString('en-US', {
@@ -6,24 +8,24 @@ export function formatMoney(value: number, currency = 'د.ج'): string {
   })} ${currency}`;
 }
 
-export function formatDateArabic(isoDate: string): string {
+export function formatDateArabic(isoDate: string, lang: Language = 'ar'): string {
   if (!isoDate) return '—';
   const parts = isoDate.slice(0, 10).split('-');
   if (parts.length !== 3) return isoDate;
   const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   if (Number.isNaN(d.getTime())) return isoDate;
-  return d.toLocaleDateString('ar-DZ', {
+  return d.toLocaleDateString(lang === 'en' ? 'en-US' : 'ar-DZ', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   });
 }
 
-export function formatDateTimeArabic(iso: string): string {
+export function formatDateTimeArabic(iso: string, lang: Language = 'ar'): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('ar-DZ', {
+  return d.toLocaleString(lang === 'en' ? 'en-US' : 'ar-DZ', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -31,11 +33,14 @@ export function formatDateTimeArabic(iso: string): string {
   });
 }
 
-export function formatMonthArabic(ym: string): string {
+export function formatMonthArabic(ym: string, lang: Language = 'ar'): string {
   const [y, m] = ym.split('-');
   const d = new Date(Number(y), Number(m) - 1, 1);
   if (Number.isNaN(d.getTime())) return ym;
-  return d.toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long' });
+  return d.toLocaleDateString(lang === 'en' ? 'en-US' : 'ar-DZ', {
+    year: 'numeric',
+    month: 'long',
+  });
 }
 
 function safeCsvCell(value: unknown): string {

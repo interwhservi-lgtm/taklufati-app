@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { KeyRound, X } from 'lucide-react';
+import { useLanguage } from '../lib/i18n.tsx';
 
 interface ChangePasswordModalProps {
   username: string;
@@ -16,6 +17,7 @@ export function ChangePasswordModal({
   onClose,
   onNotify,
 }: ChangePasswordModalProps) {
+  const { lang, tr } = useLanguage();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -26,11 +28,16 @@ export function ChangePasswordModal({
     e.preventDefault();
     setError(null);
     if (newPassword.length < 6) {
-      setError('كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.');
+      setError(
+        tr(
+          'كلمة المرور الجديدة يجب أن لا تقل عن 6 أحرف.',
+          'New password must be at least 6 characters long.',
+        ),
+      );
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('كلمتا المرور غير متطابقتين.');
+      setError(tr('كلمتا المرور غير متطابقتين.', 'Passwords do not match.'));
       return;
     }
 
@@ -42,14 +49,14 @@ export function ChangePasswordModal({
       });
       const data = (await res.json()) as { error?: string; token?: string };
       if (!res.ok) {
-        setError(data.error ?? 'تعذّر تغيير كلمة المرور.');
+        setError(data.error ?? tr('تعذّر تغيير كلمة المرور.', 'Failed to change password.'));
         return;
       }
       if (data.token) onTokenRotated(data.token);
-      onNotify('تم تغيير كلمة المرور بنجاح.', 'ok');
+      onNotify(tr('تم تغيير كلمة المرور بنجاح.', 'Password changed successfully.'), 'ok');
       onClose();
     } catch {
-      setError('تعذّر الاتصال بالخادم.');
+      setError(tr('تعذّر الاتصال بالخادم.', 'Could not connect to the server.'));
     } finally {
       setSaving(false);
     }
@@ -67,9 +74,9 @@ export function ChangePasswordModal({
             <KeyRound className="h-5 w-5 text-teal-700 dark:text-teal-400 shrink-0" />
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                تغيير كلمة المرور
+                {tr('تغيير كلمة المرور', 'Change Password')}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-num text-right">
+              <p className={`text-xs text-slate-500 dark:text-slate-400 font-num ${lang === 'en' ? 'text-left' : 'text-right'}`}>
                 {username}
               </p>
             </div>
@@ -78,7 +85,7 @@ export function ChangePasswordModal({
             type="button"
             onClick={onClose}
             className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            aria-label="إغلاق"
+            aria-label={tr('إغلاق', 'Close')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -87,7 +94,7 @@ export function ChangePasswordModal({
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              كلمة المرور الحالية
+              {tr('كلمة المرور الحالية', 'Current Password')}
             </label>
             <input
               type="password"
@@ -102,7 +109,7 @@ export function ChangePasswordModal({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              كلمة المرور الجديدة (6 أحرف على الأقل)
+              {tr('كلمة المرور الجديدة (6 أحرف على الأقل)', 'New Password (at least 6 characters)')}
             </label>
             <input
               type="password"
@@ -118,7 +125,7 @@ export function ChangePasswordModal({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              تأكيد كلمة المرور الجديدة
+              {tr('تأكيد كلمة المرور الجديدة', 'Confirm New Password')}
             </label>
             <input
               type="password"
@@ -147,14 +154,14 @@ export function ChangePasswordModal({
               onClick={onClose}
               className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold min-h-[42px]"
             >
-              إلغاء
+              {tr('إلغاء', 'Cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
               className="rounded-lg bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
             >
-              {saving ? 'جارٍ التحديث...' : 'حفظ كلمة المرور'}
+              {saving ? tr('جارٍ التحديث...', 'Updating...') : tr('حفظ كلمة المرور', 'Save Password')}
             </button>
           </div>
         </form>

@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Coffee, Edit3, Moon, Plus, Save, Sun, Trash2, X } from 'lucide-react';
 import {
-  MEAL_SLOT_LABELS,
-  ROLE_LABELS,
   computeMealEntry,
   computeReportTotals,
   type DailyReport,
@@ -10,6 +8,7 @@ import {
   type UserPublic,
 } from '../types.ts';
 import { formatDateArabic, formatMoney } from '../lib/format.ts';
+import { getMealSlotLabel, getRoleLabel, useLanguage } from '../lib/i18n.tsx';
 
 interface MealDraft {
   cookedMeals: string;
@@ -79,6 +78,10 @@ export function MealEntryView({
   onSaveReport,
   onDeleteReport,
 }: MealEntryViewProps) {
+  const { lang, tr } = useLanguage();
+  const isEn = lang === 'en';
+  const alignClass = isEn ? 'text-left' : 'text-right';
+  const endAlignClass = isEn ? 'text-right' : 'text-left';
   const isAdmin = currentUser.role === 'admin';
   const [editingReport, setEditingReport] = useState<DailyReport | null>(null);
   const [showForm, setShowForm] = useState(reports.length === 0);
@@ -214,10 +217,10 @@ export function MealEntryView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {currentUser.unitName} · {ROLE_LABELS[currentUser.role]} ({currentUser.fullName})
+            {currentUser.unitName} · {getRoleLabel(currentUser.role, lang)} ({currentUser.fullName})
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            تسجيل وحساب تكلفة الوجبات
+            {tr('تسجيل وحساب تكلفة الوجبات', 'Meal Entry & Cost Calculation')}
           </h1>
         </div>
         {!showForm && (
@@ -227,7 +230,7 @@ export function MealEntryView({
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
           >
             <Plus className="h-4 w-4" />
-            <span>إضافة يوم جديد</span>
+            <span>{tr('إضافة يوم جديد', 'Add New Day')}</span>
           </button>
         )}
       </div>
@@ -235,32 +238,38 @@ export function MealEntryView({
       {/* KPI Summary */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">مبلغ اليوم ({formatDateArabic(todayStr)})</p>
-          <p className="mt-2 font-num text-2xl font-semibold text-slate-900 dark:text-white text-right">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {tr(`مبلغ اليوم (${formatDateArabic(todayStr, lang)})`, `Today's Total (${formatDateArabic(todayStr, lang)})`)}
+          </p>
+          <p className={`mt-2 font-num text-2xl font-semibold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(quickStats.todayAmount, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            عدد الطلبة اليوم: {quickStats.todayStudents.toLocaleString('en-US')}
+            {tr('عدد الطلبة اليوم:', "Today's students:")} {quickStats.todayStudents.toLocaleString('en-US')}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">مجموع الشهر الحالي</p>
-          <p className="mt-2 font-num text-2xl font-semibold text-emerald-700 dark:text-emerald-400 text-right">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {tr('مجموع الشهر الحالي', 'Current Month Total')}
+          </p>
+          <p className={`mt-2 font-num text-2xl font-semibold text-emerald-700 dark:text-emerald-400 ${alignClass}`}>
             {formatMoney(quickStats.monthAmount, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            الوجبات المقدمة: {quickStats.monthServed.toLocaleString('en-US')}
+            {tr('الوجبات المقدمة:', 'Served meals:')} {quickStats.monthServed.toLocaleString('en-US')}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">متوسط تكلفة الطالب الواحد (الشهر)</p>
-          <p className="mt-2 font-num text-2xl font-semibold text-teal-700 dark:text-teal-400 text-right">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {tr('متوسط تكلفة الطالب الواحد (الشهر)', 'Avg. Cost / Student (Month)')}
+          </p>
+          <p className={`mt-2 font-num text-2xl font-semibold text-teal-700 dark:text-teal-400 ${alignClass}`}>
             {formatMoney(quickStats.monthAvgPerStudent, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            إجمالي الطلبة المسجلين: {quickStats.monthStudents.toLocaleString('en-US')}
+            {tr('إجمالي الطلبة المسجلين:', 'Total students:')} {quickStats.monthStudents.toLocaleString('en-US')}
           </p>
         </div>
       </section>
@@ -274,10 +283,21 @@ export function MealEntryView({
           <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {editingReport ? `تعديل تقرير يوم ${formatDateArabic(editingReport.date)}` : 'تسجيل وجبات اليوم (فطور · غداء · عشاء)'}
+                {editingReport
+                  ? tr(
+                      `تعديل تقرير يوم ${formatDateArabic(editingReport.date, lang)}`,
+                      `Edit report for ${formatDateArabic(editingReport.date, lang)}`,
+                    )
+                  : tr(
+                      'تسجيل وجبات اليوم (فطور · غداء · عشاء)',
+                      "Log Today's Meals (Breakfast · Lunch · Dinner)",
+                    )}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                أدخل لكل وجبة: المطهية، المقدمة، عدد الطلبة، والمبلغ — ويُحسب نصيب الطالب الواحد تلقائياً (المبلغ ÷ عدد الطلبة).
+                {tr(
+                  'أدخل لكل وجبة: المطهية، المقدمة، عدد الطلبة، والمبلغ — ويُحسب نصيب الطالب الواحد تلقائياً (المبلغ ÷ عدد الطلبة).',
+                  'Enter cooked, served, students, and amount per meal — per-student cost is calculated automatically (Amount ÷ Students).',
+                )}
               </p>
             </div>
             <button
@@ -287,7 +307,7 @@ export function MealEntryView({
                 setShowForm(false);
               }}
               className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="إغلاق النموذج"
+              aria-label={tr('إغلاق النموذج', 'Close form')}
             >
               <X className="h-5 w-5" />
             </button>
@@ -295,7 +315,9 @@ export function MealEntryView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">التاريخ</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                {tr('التاريخ', 'Date')}
+              </label>
               <input
                 type="date"
                 required
@@ -308,7 +330,9 @@ export function MealEntryView({
 
             {isAdmin && !editingReport && users.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">تسجيل باسم المستخدم</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  {tr('تسجيل باسم المستخدم', 'Record for User')}
+                </label>
                 <select
                   value={selectedOwnerId}
                   onChange={(e) => setSelectedOwnerId(e.target.value)}
@@ -316,7 +340,7 @@ export function MealEntryView({
                 >
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.fullName} — {u.unitName} ({ROLE_LABELS[u.role]})
+                      {u.fullName} — {u.unitName} ({getRoleLabel(u.role, lang)})
                     </option>
                   ))}
                 </select>
@@ -324,12 +348,14 @@ export function MealEntryView({
             )}
 
             <div className={isAdmin && !editingReport && users.length > 0 ? '' : 'sm:col-span-2'}>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">ملاحظات اليوم (اختياري)</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                {tr('ملاحظات اليوم (اختياري)', 'Daily Notes (optional)')}
+              </label>
               <input
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="مثال: وجبة خاصة أو ملاحظة حول عدد الحضور..."
+                placeholder={tr('مثال: وجبة خاصة أو ملاحظة حول عدد الحضور...', 'e.g., special meal or attendance note...')}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[44px]"
               />
             </div>
@@ -349,18 +375,18 @@ export function MealEntryView({
                     <div className="flex items-center gap-2">
                       <Icon className="h-4 w-4 text-teal-700 dark:text-teal-400" />
                       <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                        {MEAL_SLOT_LABELS[key]}
+                        {getMealSlotLabel(key, lang)}
                       </h3>
                     </div>
                     <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      المتبقي: <span className="font-num font-semibold">{remaining}</span>
+                      {tr('المتبقي:', 'Remaining:')} <span className="font-num font-semibold">{remaining}</span>
                     </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        الوجبات المطهية
+                        {tr('الوجبات المطهية', 'Cooked Meals')}
                       </label>
                       <input
                         type="number"
@@ -374,7 +400,7 @@ export function MealEntryView({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        الوجبات المقدمة
+                        {tr('الوجبات المقدمة', 'Served Meals')}
                       </label>
                       <input
                         type="number"
@@ -388,7 +414,7 @@ export function MealEntryView({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        عدد الطلبة
+                        {tr('عدد الطلبة', 'Students')}
                       </label>
                       <input
                         type="number"
@@ -402,7 +428,7 @@ export function MealEntryView({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        المبلغ ({currency})
+                        {tr(`المبلغ (${currency})`, `Amount (${currency})`)}
                       </label>
                       <input
                         type="number"
@@ -419,14 +445,14 @@ export function MealEntryView({
                   {/* Live Per-Student Cost Formula Result */}
                   <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                      تكلفة الطالب الواحد
+                      {tr('تكلفة الطالب الواحد', 'Cost per student')}
                     </span>
                     <span className="font-num text-base font-bold text-teal-700 dark:text-teal-400">
                       {formatMoney(calc.costPerStudent, currency)}
                     </span>
                   </div>
                   {calc.studentCount > 0 && calc.amount > 0 && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 text-left font-num">
+                    <p className={`text-[11px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
                       {calc.amount} ÷ {calc.studentCount} = {calc.costPerStudent} {currency}
                     </p>
                   )}
@@ -439,25 +465,25 @@ export function MealEntryView({
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-6 text-xs">
               <div>
-                <p className="text-slate-500">إجمالي المطهية / المقدمة</p>
+                <p className="text-slate-500">{tr('إجمالي المطهية / المقدمة', 'Total Cooked / Served')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                   {liveTotals.totalCooked} / {liveTotals.totalServed}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">إجمالي الطلبة</p>
+                <p className="text-slate-500">{tr('إجمالي الطلبة', 'Total Students')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                   {liveTotals.totalStudents}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">إجمالي المبلغ</p>
+                <p className="text-slate-500">{tr('إجمالي المبلغ', 'Total Amount')}</p>
                 <p className="font-num text-sm font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
                   {formatMoney(liveTotals.totalAmount, currency)}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">متوسط تكلفة الطالب</p>
+                <p className="text-slate-500">{tr('متوسط تكلفة الطالب', 'Avg. Cost / Student')}</p>
                 <p className="font-num text-base font-bold text-teal-700 dark:text-teal-400 mt-0.5">
                   {formatMoney(liveTotals.avgCostPerStudent, currency)}
                 </p>
@@ -473,7 +499,7 @@ export function MealEntryView({
                 }}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 min-h-[42px]"
               >
-                إلغاء
+                {tr('إلغاء', 'Cancel')}
               </button>
               <button
                 type="submit"
@@ -481,7 +507,13 @@ export function MealEntryView({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
               >
                 <Save className="h-4 w-4" />
-                <span>{saving ? 'جارٍ الحفظ...' : editingReport ? 'تحديث التقرير' : 'حفظ اليوم'}</span>
+                <span>
+                  {saving
+                    ? tr('جارٍ الحفظ...', 'Saving...')
+                    : editingReport
+                      ? tr('تحديث التقرير', 'Update Report')
+                      : tr('حفظ اليوم', 'Save Day')}
+                </span>
               </button>
             </div>
           </div>
@@ -492,30 +524,30 @@ export function MealEntryView({
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
           <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-            السجل اليومي للوجبات ({reports.length})
+            {tr(`السجل اليومي للوجبات (${reports.length})`, `Daily Meal Log (${reports.length})`)}
           </h2>
         </div>
 
         <div className="overflow-x-auto table-scroll">
-          <table className="w-full text-sm text-right">
+          <table className={`w-full text-sm ${alignClass}`}>
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
-                <th className="py-3 px-4 whitespace-nowrap">التاريخ</th>
-                {isAdmin && <th className="py-3 px-4 whitespace-nowrap">المسؤول / الوحدة</th>}
-                <th className="py-3 px-4 whitespace-nowrap">فطور الصباح (للطالب)</th>
-                <th className="py-3 px-4 whitespace-nowrap">الغداء (للطالب)</th>
-                <th className="py-3 px-4 whitespace-nowrap">العشاء (للطالب)</th>
-                <th className="py-3 px-4 whitespace-nowrap">إجمالي المبلغ</th>
-                <th className="py-3 px-4 whitespace-nowrap">متوسط الطالب</th>
-                <th className="py-3 px-4 whitespace-nowrap text-left">إجراءات</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('التاريخ', 'Date')}</th>
+                {isAdmin && <th className="py-3 px-4 whitespace-nowrap">{tr('المسؤول / الوحدة', 'Owner / Unit')}</th>}
+                <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح (للطالب)', 'Breakfast (/student)')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء (للطالب)', 'Lunch (/student)')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء (للطالب)', 'Dinner (/student)')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('إجمالي المبلغ', 'Total Amount')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('متوسط الطالب', 'Avg. / Student')}</th>
+                <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('إجراءات', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {reports.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                   <td className="py-3 px-4 whitespace-nowrap">
-                    <p className="font-semibold text-slate-900 dark:text-white">{formatDateArabic(r.date)}</p>
-                    <p className="text-[11px] text-slate-400 font-num text-right">{r.date}</p>
+                    <p className="font-semibold text-slate-900 dark:text-white">{formatDateArabic(r.date, lang)}</p>
+                    <p className={`text-[11px] text-slate-400 font-num ${alignClass}`}>{r.date}</p>
                   </td>
                   {isAdmin && (
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -528,7 +560,7 @@ export function MealEntryView({
                       {formatMoney(r.breakfast.costPerStudent, currency)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      مقدمة: {r.breakfast.servedMeals}/{r.breakfast.cookedMeals} · {r.breakfast.studentCount} طالب
+                      {tr('مقدمة:', 'Served:')} {r.breakfast.servedMeals}/{r.breakfast.cookedMeals} · {r.breakfast.studentCount} {tr('طالب', 'students')}
                     </p>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-xs">
@@ -536,7 +568,7 @@ export function MealEntryView({
                       {formatMoney(r.lunch.costPerStudent, currency)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      مقدمة: {r.lunch.servedMeals}/{r.lunch.cookedMeals} · {r.lunch.studentCount} طالب
+                      {tr('مقدمة:', 'Served:')} {r.lunch.servedMeals}/{r.lunch.cookedMeals} · {r.lunch.studentCount} {tr('طالب', 'students')}
                     </p>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-xs">
@@ -544,22 +576,22 @@ export function MealEntryView({
                       {formatMoney(r.dinner.costPerStudent, currency)}
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      مقدمة: {r.dinner.servedMeals}/{r.dinner.cookedMeals} · {r.dinner.studentCount} طالب
+                      {tr('مقدمة:', 'Served:')} {r.dinner.servedMeals}/{r.dinner.cookedMeals} · {r.dinner.studentCount} {tr('طالب', 'students')}
                     </p>
                   </td>
-                  <td className="py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap text-right">
+                  <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap ${alignClass}`}>
                     {formatMoney(r.totalAmount, currency)}
                   </td>
-                  <td className="py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap text-right">
+                  <td className={`py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 whitespace-nowrap ${alignClass}`}>
                     {formatMoney(r.avgCostPerStudent, currency)}
                   </td>
-                  <td className="py-3 px-4 whitespace-nowrap text-left">
+                  <td className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => openEdit(r)}
                         className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-700 dark:hover:bg-slate-800 dark:hover:text-teal-400"
-                        aria-label="تعديل التقرير"
+                        aria-label={tr('تعديل التقرير', 'Edit report')}
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -567,7 +599,7 @@ export function MealEntryView({
                         type="button"
                         onClick={() => void onDeleteReport(r)}
                         className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                        aria-label="حذف التقرير"
+                        aria-label={tr('حذف التقرير', 'Delete report')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -578,7 +610,10 @@ export function MealEntryView({
               {reports.length === 0 && (
                 <tr>
                   <td colSpan={isAdmin ? 8 : 7} className="py-10 text-center text-sm text-slate-500">
-                    لم تقم بتسجيل أي وجبات بعد. ابدأ بإدخال بيانات اليوم في النموذج أعلاه.
+                    {tr(
+                      'لم تقم بتسجيل أي وجبات بعد. ابدأ بإدخال بيانات اليوم في النموذج أعلاه.',
+                      "No meals logged yet. Start by entering today's data in the form above.",
+                    )}
                   </td>
                 </tr>
               )}

@@ -12,8 +12,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ROLE_DESCRIPTIONS,
-  ROLE_LABELS,
   type AppReleaseUpdate,
   type AppSettings,
   type CloudSyncStatus,
@@ -22,6 +20,12 @@ import {
   type UserRole,
 } from '../types.ts';
 import { formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
+import {
+  getDisplayCurrency,
+  getRoleDescription,
+  getRoleLabel,
+  useLanguage,
+} from '../lib/i18n.tsx';
 import { splitUpdateNotes } from './AppUpdateBanner.tsx';
 
 interface AdminViewProps {
@@ -53,6 +57,11 @@ export function AdminView({
   onDeleteReport,
   onNotify,
 }: AdminViewProps) {
+  const { lang, isRtl, tr } = useLanguage();
+  const displayCurrency = getDisplayCurrency(settings.currency, lang);
+  const startAlign = isRtl ? 'text-right' : 'text-left';
+  const endAlign = isRtl ? 'text-left' : 'text-right';
+
   const [subTab, setSubTab] = useState<'users' | 'reports' | 'settings' | 'updates'>('users');
   const [userFilter, setUserFilter] = useState<string>('all');
 
@@ -128,18 +137,29 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر حفظ بيانات المستخدم.', 'err');
+        onNotify(data.error ?? tr('تعذّر حفظ بيانات المستخدم.', 'Could not save user account.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       setUserModalOpen(false);
       if (data.syncWarning) {
-        onNotify(`حُفظ الحساب محلياً لكن لم يُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `حُفظ الحساب محلياً لكن لم يُرفع إلى Supabase: ${data.syncWarning}`,
+            `Account saved locally but failed to sync to Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify(editingUser ? 'تم تحديث بيانات المستخدم بنجاح.' : 'تم إنشاء حساب المستخدم بنجاح.', 'ok');
+        onNotify(
+          editingUser
+            ? tr('تم تحديث بيانات المستخدم بنجاح.', 'User updated successfully.')
+            : tr('تم إنشاء حساب المستخدم بنجاح.', 'User account created successfully.'),
+          'ok',
+        );
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     } finally {
       setSavingUser(false);
     }
@@ -157,17 +177,28 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر تحديث الحالة.', 'err');
+        onNotify(data.error ?? tr('تعذّر تحديث الحالة.', 'Could not update account status.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       if (data.syncWarning) {
-        onNotify(`تحديث الحالة لم يُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `تحديث الحالة لم يُرفع إلى Supabase: ${data.syncWarning}`,
+            `Status update did not sync to Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify(u.active ? 'تم إيقاف الحساب.' : 'تم تفعيل الحساب.', 'ok');
+        onNotify(
+          u.active
+            ? tr('تم إيقاف الحساب.', 'Account deactivated.')
+            : tr('تم تفعيل الحساب.', 'Account activated.'),
+          'ok',
+        );
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     }
   };
 
@@ -180,17 +211,26 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر حذف المستخدم.', 'err');
+        onNotify(data.error ?? tr('تعذّر حذف المستخدم.', 'Could not delete user.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       if (data.syncWarning) {
-        onNotify(`حُذف محلياً لكن تعذّر الحذف من Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `حُذف محلياً لكن تعذّر الحذف من Supabase: ${data.syncWarning}`,
+            `Deleted locally but failed to remove from Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify(`تم حذف حساب "${u.fullName}".`, 'ok');
+        onNotify(
+          tr(`تم حذف حساب "${u.fullName}".`, `Deleted account "${u.fullName}".`),
+          'ok',
+        );
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     }
   };
 
@@ -208,17 +248,23 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر حفظ الإعدادات.', 'err');
+        onNotify(data.error ?? tr('تعذّر حفظ الإعدادات.', 'Could not save settings.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       if (data.syncWarning) {
-        onNotify(`حُفظت الإعدادات محلياً لكن لم تُرفع إلى Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `حُفظت الإعدادات محلياً لكن لم تُرفع إلى Supabase: ${data.syncWarning}`,
+            `Settings saved locally but failed to sync to Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify('تم حفظ الإعدادات وروابط التواصل.', 'ok');
+        onNotify(tr('تم حفظ الإعدادات وروابط التواصل.', 'Settings and contact links saved.'), 'ok');
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     } finally {
       setSavingSettings(false);
     }
@@ -236,15 +282,18 @@ export function AdminView({
       };
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       if (!res.ok || !data.ok) {
-        onNotify(data.error ?? 'تعذّرت المزامنة مع Supabase.', 'err');
+        onNotify(data.error ?? tr('تعذّرت المزامنة مع Supabase.', 'Failed to sync with Supabase.'), 'err');
         return;
       }
       onNotify(
-        `تمت المزامنة مع Supabase بنجاح (${data.pushed?.users ?? 0} مستخدم، ${data.pushed?.reports ?? 0} تقرير).`,
+        tr(
+          `تمت المزامنة مع Supabase بنجاح (${data.pushed?.users ?? 0} مستخدم، ${data.pushed?.reports ?? 0} تقرير).`,
+          `Synced with Supabase successfully (${data.pushed?.users ?? 0} users, ${data.pushed?.reports ?? 0} reports).`,
+        ),
         'ok',
       );
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     } finally {
       setSyncingSupabase(false);
     }
@@ -268,7 +317,7 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر إرسال التحديث.', 'err');
+        onNotify(data.error ?? tr('تعذّر إرسال التحديث.', 'Could not publish update.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
@@ -276,12 +325,24 @@ export function AdminView({
       setUpdateTitle('');
       setUpdateNotes('');
       if (data.syncWarning) {
-        onNotify(`أُرسل التحديث مباشرة لكن تعذّر حفظه في Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `أُرسل التحديث مباشرة لكن تعذّر حفظه في Supabase: ${data.syncWarning}`,
+            `Update broadcasted live but failed to save to Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify('تم إرسال التحديث مباشرة لجميع المستخدمين المتصلين.', 'ok');
+        onNotify(
+          tr(
+            'تم إرسال التحديث مباشرة لجميع المستخدمين المتصلين.',
+            'Update published live to all connected users.',
+          ),
+          'ok',
+        );
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     } finally {
       setPublishingUpdate(false);
     }
@@ -297,17 +358,23 @@ export function AdminView({
         syncWarning?: string;
       };
       if (!res.ok) {
-        onNotify(data.error ?? 'تعذّر سحب التحديث.', 'err');
+        onNotify(data.error ?? tr('تعذّر سحب التحديث.', 'Could not withdraw update.'), 'err');
         return;
       }
       if (data.workspace) onWorkspaceUpdated(data.workspace);
       if (data.syncWarning) {
-        onNotify(`سُحب محلياً لكن تعذّر التحديث في Supabase: ${data.syncWarning}`, 'err');
+        onNotify(
+          tr(
+            `سُحب محلياً لكن تعذّر التحديث في Supabase: ${data.syncWarning}`,
+            `Withdrawn locally but failed to update Supabase: ${data.syncWarning}`,
+          ),
+          'err',
+        );
       } else {
-        onNotify('تم سحب إشعار التحديث بنجاح.', 'ok');
+        onNotify(tr('تم سحب إشعار التحديث بنجاح.', 'Update notification withdrawn.'), 'ok');
       }
     } catch {
-      onNotify('تعذّر الاتصال بالخادم.', 'err');
+      onNotify(tr('تعذّر الاتصال بالخادم.', 'Could not reach the server.'), 'err');
     } finally {
       setRemovingUpdate(false);
     }
@@ -318,10 +385,13 @@ export function AdminView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-teal-700 dark:text-teal-400">
-            خاصة بمدير التطبيق فقط — مخفية عن أمناء المخازن ورؤساء المصالح
+            {tr(
+              'خاصة بمدير التطبيق فقط — مخفية عن أمناء المخازن ورؤساء المصالح',
+              'Restricted to app admins — hidden from storekeepers and department heads',
+            )}
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            لوحة المدير
+            {tr('لوحة المدير', 'Admin Panel')}
           </h1>
         </div>
         {subTab === 'users' && (
@@ -331,7 +401,7 @@ export function AdminView({
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[42px]"
           >
             <UserPlus className="h-4 w-4" />
-            <span>إضافة مستخدم جديد</span>
+            <span>{tr('إضافة مستخدم جديد', 'Add New User')}</span>
           </button>
         )}
       </div>
@@ -340,10 +410,10 @@ export function AdminView({
       <div className="flex flex-wrap items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 gap-1 w-fit">
         {(
           [
-            ['users', `المستخدمون (${users.length})`],
-            ['reports', `تقارير الجميع (${reports.length})`],
-            ['settings', 'الإعدادات والتواصل'],
-            ['updates', 'التحديثات'],
+            ['users', tr(`المستخدمون (${users.length})`, `Users (${users.length})`)],
+            ['reports', tr(`تقارير الجميع (${reports.length})`, `All Reports (${reports.length})`)],
+            ['settings', tr('الإعدادات والتواصل', 'Settings & Contact')],
+            ['updates', tr('التحديثات', 'Updates')],
           ] as const
         ).map(([val, label]) => (
           <button
@@ -367,24 +437,24 @@ export function AdminView({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {(['admin', 'storekeeper', 'head'] as UserRole[]).map((r) => (
               <div key={r} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-                <p className="text-sm font-bold text-slate-900 dark:text-white">{ROLE_LABELS[r]}</p>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{ROLE_DESCRIPTIONS[r]}</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{getRoleLabel(r, lang)}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{getRoleDescription(r, lang)}</p>
               </div>
             ))}
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div className="overflow-x-auto table-scroll">
-              <table className="w-full text-sm text-right">
+              <table className={`w-full text-sm ${startAlign}`}>
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
-                    <th className="py-3 px-5 whitespace-nowrap">الاسم والوحدة</th>
-                    <th className="py-3 px-4 whitespace-nowrap">اسم المستخدم</th>
-                    <th className="py-3 px-4 whitespace-nowrap">الدور</th>
-                    <th className="py-3 px-4 whitespace-nowrap">عدد التقارير</th>
-                    <th className="py-3 px-4 whitespace-nowrap">آخر دخول</th>
-                    <th className="py-3 px-4 whitespace-nowrap">الحالة</th>
-                    <th className="py-3 px-5 whitespace-nowrap text-left">إجراءات</th>
+                    <th className="py-3 px-5 whitespace-nowrap">{tr('الاسم والوحدة', 'Name & Unit')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('اسم المستخدم', 'Username')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('الدور', 'Role')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('عدد التقارير', 'Reports')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('آخر دخول', 'Last Login')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('الحالة', 'Status')}</th>
+                    <th className={`py-3 px-5 whitespace-nowrap ${endAlign}`}>{tr('إجراءات', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -395,42 +465,47 @@ export function AdminView({
                       <tr key={u.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="py-3 px-5 whitespace-nowrap">
                           <p className="font-semibold text-slate-900 dark:text-white">
-                            {u.fullName} {isSelf && <span className="text-xs font-normal text-teal-700 dark:text-teal-400">(أنت)</span>}
+                            {u.fullName}{' '}
+                            {isSelf && (
+                              <span className="text-xs font-normal text-teal-700 dark:text-teal-400">
+                                {tr('(أنت)', '(You)')}
+                              </span>
+                            )}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">{u.unitName}</p>
                         </td>
-                        <td className="py-3 px-4 font-num text-xs font-semibold text-slate-800 dark:text-slate-200 text-right whitespace-nowrap">
+                        <td className={`py-3 px-4 font-num text-xs font-semibold text-slate-800 dark:text-slate-200 ${startAlign} whitespace-nowrap`}>
                           {u.username}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                          {ROLE_LABELS[u.role]}
+                          {getRoleLabel(u.role, lang)}
                         </td>
-                        <td className="py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 text-right whitespace-nowrap">
+                        <td className={`py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 ${startAlign} whitespace-nowrap`}>
                           {count}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">
-                          {u.lastLoginAt ? formatDateTimeArabic(u.lastLoginAt) : 'لم يسجل بعد'}
+                          {u.lastLoginAt ? formatDateTimeArabic(u.lastLoginAt, lang) : tr('لم يسجل بعد', 'Never')}
                         </td>
                         <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
                           {isSelf ? (
-                            <span className="text-emerald-700 dark:text-emerald-400">نشط</span>
+                            <span className="text-emerald-700 dark:text-emerald-400">{tr('نشط', 'Active')}</span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => void handleToggleActive(u)}
                               className={`underline ${u.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}
                             >
-                              {u.active ? 'نشط' : 'موقوف'}
+                              {u.active ? tr('نشط', 'Active') : tr('موقوف', 'Disabled')}
                             </button>
                           )}
                         </td>
-                        <td className="py-3 px-5 whitespace-nowrap text-left">
+                        <td className={`py-3 px-5 whitespace-nowrap ${endAlign}`}>
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => openEditUser(u)}
                               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-700 dark:hover:bg-slate-800 dark:hover:text-teal-400"
-                              aria-label="تعديل المستخدم أو كلمة المرور"
+                              aria-label={tr('تعديل المستخدم أو كلمة المرور', 'Edit user or password')}
                             >
                               <KeyRound className="h-4 w-4" />
                             </button>
@@ -439,7 +514,7 @@ export function AdminView({
                                 type="button"
                                 onClick={() => void handleDeleteUser(u)}
                                 className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                                aria-label="حذف المستخدم"
+                                aria-label={tr('حذف المستخدم', 'Delete user')}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </button>
@@ -459,16 +534,19 @@ export function AdminView({
       {/* ALL USERS REPORTS TAB */}
       {subTab === 'reports' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              يمكنك مراجعة وتعديل أو حذف تقرير أي أمين مخزني أو رئيس مصلحة.
+              {tr(
+                'يمكنك مراجعة وتعديل أو حذف تقرير أي أمين مخزني أو رئيس مصلحة.',
+                'Review, edit, or delete any storekeeper or department head report.',
+              )}
             </p>
             <select
               value={userFilter}
               onChange={(e) => setUserFilter(e.target.value)}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
             >
-              <option value="all">جميع المستخدمين</option>
+              <option value="all">{tr('جميع المستخدمين', 'All Users')}</option>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.fullName} — {u.unitName}
@@ -479,16 +557,16 @@ export function AdminView({
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div className="overflow-x-auto table-scroll">
-              <table className="w-full text-sm text-right">
+              <table className={`w-full text-sm ${startAlign}`}>
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
-                    <th className="py-3 px-4 whitespace-nowrap">المستخدم / الوحدة</th>
-                    <th className="py-3 px-4 whitespace-nowrap">التاريخ</th>
-                    <th className="py-3 px-4 whitespace-nowrap">الفطور</th>
-                    <th className="py-3 px-4 whitespace-nowrap">الغداء</th>
-                    <th className="py-3 px-4 whitespace-nowrap">العشاء</th>
-                    <th className="py-3 px-4 whitespace-nowrap">المبلغ الكلي</th>
-                    <th className="py-3 px-4 whitespace-nowrap text-left">تعديل / حذف</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('المستخدم / الوحدة', 'User / Unit')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('التاريخ', 'Date')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('الفطور', 'Breakfast')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء', 'Lunch')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء', 'Dinner')}</th>
+                    <th className="py-3 px-4 whitespace-nowrap">{tr('المبلغ الكلي', 'Total Amount')}</th>
+                    <th className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>{tr('تعديل / حذف', 'Edit / Delete')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -499,27 +577,27 @@ export function AdminView({
                         <p className="text-[11px] text-slate-500">{r.unitName} · {r.ownerUsername}</p>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {formatDateArabic(r.date)}
+                        {formatDateArabic(r.date, lang)}
                       </td>
-                      <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.breakfast.costPerStudent, settings.currency)}
+                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
+                        {formatMoney(r.breakfast.costPerStudent, displayCurrency)}
                       </td>
-                      <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.lunch.costPerStudent, settings.currency)}
+                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
+                        {formatMoney(r.lunch.costPerStudent, displayCurrency)}
                       </td>
-                      <td className="py-3 px-4 font-num text-xs text-right whitespace-nowrap">
-                        {formatMoney(r.dinner.costPerStudent, settings.currency)}
+                      <td className={`py-3 px-4 font-num text-xs ${startAlign} whitespace-nowrap`}>
+                        {formatMoney(r.dinner.costPerStudent, displayCurrency)}
                       </td>
-                      <td className="py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 text-right whitespace-nowrap">
-                        {formatMoney(r.totalAmount, settings.currency)}
+                      <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${startAlign} whitespace-nowrap`}>
+                        {formatMoney(r.totalAmount, displayCurrency)}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-left">
+                      <td className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => onEditUserReport(r)}
                             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-teal-700 dark:hover:bg-slate-800 dark:hover:text-teal-400"
-                            aria-label="تعديل التقرير"
+                            aria-label={tr('تعديل التقرير', 'Edit report')}
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
@@ -527,7 +605,7 @@ export function AdminView({
                             type="button"
                             onClick={() => void onDeleteReport(r)}
                             className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                            aria-label="حذف التقرير"
+                            aria-label={tr('حذف التقرير', 'Delete report')}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -538,7 +616,7 @@ export function AdminView({
                   {filteredReports.length === 0 && (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
-                        لا توجد تقارير مسجلة حالياً.
+                        {tr('لا توجد تقارير مسجلة حالياً.', 'No reports recorded yet.')}
                       </td>
                     </tr>
                   )}
@@ -558,11 +636,13 @@ export function AdminView({
           >
             <div className="space-y-4">
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                روابط صفحة التواصل (تظهر لجميع المستخدمين)
+                {tr('روابط صفحة التواصل (تظهر لجميع المستخدمين)', 'Contact Page Links (visible to all users)')}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">فيسبوك (Facebook)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('فيسبوك (Facebook)', 'Facebook')}
+                  </label>
                   <input
                     type="url"
                     dir="ltr"
@@ -573,7 +653,9 @@ export function AdminView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">إنستغرام (Instagram)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('إنستغرام (Instagram)', 'Instagram')}
+                  </label>
                   <input
                     type="url"
                     dir="ltr"
@@ -584,7 +666,9 @@ export function AdminView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">يوتيوب (YouTube)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('يوتيوب (YouTube)', 'YouTube')}
+                  </label>
                   <input
                     type="url"
                     dir="ltr"
@@ -595,7 +679,9 @@ export function AdminView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">تيك توك (TikTok)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('تيك توك (TikTok)', 'TikTok')}
+                  </label>
                   <input
                     type="url"
                     dir="ltr"
@@ -606,7 +692,9 @@ export function AdminView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">تيليغرام (Telegram)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('تيليغرام (Telegram)', 'Telegram')}
+                  </label>
                   <input
                     type="url"
                     dir="ltr"
@@ -617,18 +705,22 @@ export function AdminView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">واتساب (رابط أو رقم مع رمز الدولة)</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('واتساب (رابط أو رقم مع رمز الدولة)', 'WhatsApp (link or number with country code)')}
+                  </label>
                   <input
                     type="text"
                     dir="ltr"
-                    placeholder="213555000000 أو https://wa.me/..."
+                    placeholder={tr('213555000000 أو https://wa.me/...', '213555000000 or https://wa.me/...')}
                     value={social.whatsapp}
                     onChange={(e) => setSocial({ ...social, whatsapp: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-left min-h-[42px]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">رسالة ترحيبية في صفحة التواصل</label>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {tr('رسالة ترحيبية في صفحة التواصل', 'Welcome message on Contact page')}
+                  </label>
                   <textarea
                     rows={2}
                     value={social.contactNote}
@@ -645,7 +737,9 @@ export function AdminView({
                 disabled={savingSettings}
                 className="rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
               >
-                {savingSettings ? 'جارٍ الحفظ...' : 'حفظ الإعدادات والروابط'}
+                {savingSettings
+                  ? tr('جارٍ الحفظ...', 'Saving...')
+                  : tr('حفظ الإعدادات والروابط', 'Save Settings & Links')}
               </button>
             </div>
           </form>
@@ -656,7 +750,7 @@ export function AdminView({
                 <div className="flex items-center gap-2">
                   <Cloud className="h-5 w-5 text-teal-700 dark:text-teal-400" />
                   <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                    المزامنة مع Supabase
+                    {tr('المزامنة مع Supabase', 'Supabase Sync')}
                   </h2>
                 </div>
                 <span
@@ -668,19 +762,25 @@ export function AdminView({
                 >
                   {cloudProvider === 'supabase'
                     ? cloudSync?.lastError
-                      ? 'خطأ في المزامنة'
-                      : 'متصل'
-                    : 'غير مرتبط'}
+                      ? tr('خطأ في المزامنة', 'Sync Error')
+                      : tr('متصل', 'Connected')
+                    : tr('غير مرتبط', 'Not Connected')}
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {cloudProvider === 'supabase'
-                  ? 'التطبيق مهيأ للاتصال بقاعدة Supabase السحابية لحفظ المستخدمين (app_users)، التقارير (meal_reports)، والإعدادات (app_settings) بشكل دائم.'
-                  : 'المفاتيح غير مضافة حالياً، لذا تُحفظ البيانات مؤقتاً فقط وقد تضيع عند إعادة تشغيل الخادم. أضف SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار (Secrets) ثم نفّذ الملف supabase/schema.sql داخل SQL Editor في Supabase.'}
+                  ? tr(
+                      'التطبيق مهيأ للاتصال بقاعدة Supabase السحابية لحفظ المستخدمين (app_users)، التقارير (meal_reports)، والإعدادات (app_settings) بشكل دائم.',
+                      'The app is configured to sync users (app_users), reports (meal_reports), and settings (app_settings) permanently with Supabase.',
+                    )
+                  : tr(
+                      'المفاتيح غير مضافة حالياً، لذا تُحفظ البيانات مؤقتاً فقط وقد تضيع عند إعادة تشغيل الخادم. أضف SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY في إعدادات الأسرار (Secrets) ثم نفّذ الملف supabase/schema.sql داخل SQL Editor في Supabase.',
+                      'Credentials are not configured yet, so data is stored locally only and may reset when the server restarts. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Secrets, then run supabase/schema.sql in the Supabase SQL Editor.',
+                    )}
               </p>
               {cloudSync?.lastSyncedAt && (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  آخر مزامنة ناجحة: {formatDateTimeArabic(cloudSync.lastSyncedAt)}
+                  {tr('آخر مزامنة ناجحة:', 'Last successful sync:')} {formatDateTimeArabic(cloudSync.lastSyncedAt, lang)}
                 </p>
               )}
               {cloudSync?.lastError && (
@@ -696,7 +796,11 @@ export function AdminView({
                   className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700/30 bg-teal-50 dark:bg-teal-950/40 px-4 py-2.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-60 min-h-[40px]"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${syncingSupabase ? 'animate-spin' : ''}`} />
-                  <span>{syncingSupabase ? 'جارٍ المزامنة...' : 'فحص ومزامنة جميع البيانات الآن'}</span>
+                  <span>
+                    {syncingSupabase
+                      ? tr('جارٍ المزامنة...', 'Syncing...')
+                      : tr('فحص ومزامنة جميع البيانات الآن', 'Check & Sync All Data Now')}
+                  </span>
                 </button>
               )}
             </div>
@@ -714,24 +818,27 @@ export function AdminView({
             <div>
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Sparkles className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
-                <span>إرسال تحديث جديد للمستخدمين</span>
+                <span>{tr('إرسال تحديث جديد للمستخدمين', 'Publish a New Update')}</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                بمجرد الإرسال، سيظهر إشعار فوري لجميع المستخدمين داخل التطبيق مع زر «تحديث الآن» لعرض كل ما هو جديد.
+                {tr(
+                  'بمجرد الإرسال، سيظهر إشعار فوري لجميع المستخدمين داخل التطبيق مع زر «تحديث الآن» لعرض كل ما هو جديد.',
+                  'Once published, an instant banner appears to all users inside the app with an Update Now button to view what is new.',
+                )}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  عنوان التحديث
+                  {tr('عنوان التحديث', 'Update Title')}
                 </label>
                 <input
                   type="text"
                   required
                   minLength={2}
                   maxLength={120}
-                  placeholder="مثال: تحسينات في الطباعة والوضع الليلي"
+                  placeholder={tr('مثال: تحسينات في الطباعة والوضع الليلي', 'e.g., Printing and dark mode improvements')}
                   value={updateTitle}
                   onChange={(e) => setUpdateTitle(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
@@ -739,7 +846,8 @@ export function AdminView({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  رقم الإصدار <span className="font-normal text-slate-400">(اختياري)</span>
+                  {tr('رقم الإصدار', 'Version')}{' '}
+                  <span className="font-normal text-slate-400">{tr('(اختياري)', '(optional)')}</span>
                 </label>
                 <input
                   type="text"
@@ -755,14 +863,20 @@ export function AdminView({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                ما الجديد في هذا التحديث؟ <span className="font-normal text-slate-400">(اكتب كل ميزة في سطر مستقل)</span>
+                {tr('ما الجديد في هذا التحديث؟', "What's new in this update?")}{' '}
+                <span className="font-normal text-slate-400">
+                  {tr('(اكتب كل ميزة في سطر مستقل)', '(one item per line)')}
+                </span>
               </label>
               <textarea
                 rows={5}
                 required
                 minLength={3}
                 maxLength={2000}
-                placeholder={'إصلاح طباعة التقارير بشكل أفقي واضح\nإضافة زر الوضع الليلي في الأعلى\nتسريع حفظ ومراجعة الوجبات اليومية'}
+                placeholder={tr(
+                  'إصلاح طباعة التقارير بشكل أفقي واضح\nإضافة زر الوضع الليلي في الأعلى\nتسريع حفظ ومراجعة الوجبات اليومية',
+                  'Fixed landscape report printing\nAdded dark mode toggle button in the top bar\nImproved daily meal saving speed',
+                )}
                 value={updateNotes}
                 onChange={(e) => setUpdateNotes(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm leading-relaxed"
@@ -776,7 +890,11 @@ export function AdminView({
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>{publishingUpdate ? 'جارٍ الإرسال...' : 'إرسال التحديث لجميع المستخدمين'}</span>
+                <span>
+                  {publishingUpdate
+                    ? tr('جارٍ الإرسال...', 'Publishing...')
+                    : tr('إرسال التحديث لجميع المستخدمين', 'Publish Update to All Users')}
+                </span>
               </button>
             </div>
           </form>
@@ -785,7 +903,7 @@ export function AdminView({
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  التحديث النشط حالياً
+                  {tr('التحديث النشط حالياً', 'Current Active Update')}
                 </h2>
                 <span
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
@@ -794,7 +912,7 @@ export function AdminView({
                       : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                   }`}
                 >
-                  {latestUpdate ? latestUpdate.version : 'لا يوجد'}
+                  {latestUpdate ? latestUpdate.version : tr('لا يوجد', 'None')}
                 </span>
               </div>
 
@@ -805,7 +923,7 @@ export function AdminView({
                       {latestUpdate.title}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      نُشر في {formatDateTimeArabic(latestUpdate.publishedAt)}
+                      {tr('نُشر في', 'Published on')} {formatDateTimeArabic(latestUpdate.publishedAt, lang)}
                     </p>
                   </div>
                   <div className="space-y-1.5 border-t border-slate-100 dark:border-slate-800 pt-3">
@@ -825,12 +943,15 @@ export function AdminView({
                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-2 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 disabled:opacity-60 min-h-[40px]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>{removingUpdate ? 'جارٍ السحب...' : 'سحب التحديث'}</span>
+                    <span>{removingUpdate ? tr('جارٍ السحب...', 'Withdrawing...') : tr('سحب التحديث', 'Withdraw Update')}</span>
                   </button>
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  لم يُنشر أي تحديث نشط بعد. استخدم النموذج المجاور لإرسال إشعار فوري لجميع المستخدمين.
+                  {tr(
+                    'لم يُنشر أي تحديث نشط بعد. استخدم النموذج المجاور لإرسال إشعار فوري لجميع المستخدمين.',
+                    'No active update has been published yet. Use the form to broadcast an instant notification to all users.',
+                  )}
                 </p>
               )}
             </div>
@@ -844,13 +965,15 @@ export function AdminView({
           <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
             <div className="flex items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {editingUser ? `تعديل حساب: ${editingUser.fullName}` : 'إضافة مستخدم جديد'}
+                {editingUser
+                  ? tr(`تعديل حساب: ${editingUser.fullName}`, `Edit Account: ${editingUser.fullName}`)
+                  : tr('إضافة مستخدم جديد', 'Add New User')}
               </h2>
               <button
                 type="button"
                 onClick={() => setUserModalOpen(false)}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label="إغلاق"
+                aria-label={tr('إغلاق', 'Close')}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -858,30 +981,37 @@ export function AdminView({
 
             <form onSubmit={(e) => void handleSaveUser(e)} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">الاسم الكامل</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {tr('الاسم الكامل', 'Full Name')}
+                </label>
                 <input
                   type="text"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثال: أحمد بن علي"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">اسم المطعم / الوحدة</label>
-                <input
-                  type="text"
-                  required
-                  value={unitName}
-                  onChange={(e) => setUnitName(e.target.value)}
-                  placeholder="مثال: مطعم الإقامة ب"
+                  placeholder={tr('مثال: أحمد بن علي', 'e.g., Ahmed Ben Ali')}
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  اسم المستخدم للدخول <span className="font-normal text-slate-400">(حروف إنجليزية/أرقام)</span>
+                  {tr('اسم المطعم / الوحدة', 'Dining Hall / Unit Name')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={unitName}
+                  onChange={(e) => setUnitName(e.target.value)}
+                  placeholder={tr('مثال: مطعم الإقامة ب', 'e.g., Residence B Dining Hall')}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm min-h-[42px]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {tr('اسم المستخدم للدخول', 'Username')}{' '}
+                  <span className="font-normal text-slate-400">
+                    {tr('(حروف إنجليزية/أرقام)', '(letters/numbers)')}
+                  </span>
                 </label>
                 <input
                   type="text"
@@ -895,7 +1025,9 @@ export function AdminView({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {editingUser ? 'كلمة مرور جديدة (اتركها فارغة لعدم التغيير)' : 'كلمة المرور (6 أحرف على الأقل)'}
+                  {editingUser
+                    ? tr('كلمة مرور جديدة (اتركها فارغة لعدم التغيير)', 'New Password (leave blank to keep current)')
+                    : tr('كلمة المرور (6 أحرف على الأقل)', 'Password (at least 6 characters)')}
                 </label>
                 <input
                   type="password"
@@ -909,16 +1041,18 @@ export function AdminView({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">الدور الوظيفي</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {tr('الدور الوظيفي', 'Role')}
+                </label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as UserRole)}
                   disabled={editingUser?.id === currentUser.id}
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm disabled:opacity-60 min-h-[42px]"
                 >
-                  <option value="storekeeper">أمين مخزني</option>
-                  <option value="head">رئيس مصلحة</option>
-                  <option value="admin">مدير التطبيق</option>
+                  <option value="storekeeper">{getRoleLabel('storekeeper', lang)}</option>
+                  <option value="head">{getRoleLabel('head', lang)}</option>
+                  <option value="admin">{getRoleLabel('admin', lang)}</option>
                 </select>
               </div>
 
@@ -928,14 +1062,18 @@ export function AdminView({
                   onClick={() => setUserModalOpen(false)}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-2 text-xs font-semibold min-h-[42px]"
                 >
-                  إلغاء
+                  {tr('إلغاء', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={savingUser}
                   className="rounded-lg bg-teal-700 px-5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 min-h-[42px]"
                 >
-                  {savingUser ? 'جارٍ الحفظ...' : editingUser ? 'تحديث الحساب' : 'إنشاء الحساب'}
+                  {savingUser
+                    ? tr('جارٍ الحفظ...', 'Saving...')
+                    : editingUser
+                      ? tr('تحديث الحساب', 'Update Account')
+                      : tr('إنشاء الحساب', 'Create Account')}
                 </button>
               </div>
             </form>

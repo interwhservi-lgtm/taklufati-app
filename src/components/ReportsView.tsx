@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Printer, X } from 'lucide-react';
-import { ROLE_LABELS, type DailyReport, type UserPublic } from '../types.ts';
+import { type DailyReport, type UserPublic } from '../types.ts';
 import { downloadCSV, formatDateArabic, formatMoney, formatMonthArabic } from '../lib/format.ts';
+import { getRoleLabel, useLanguage } from '../lib/i18n.tsx';
 import {
   buildPrintableReportHtml,
   downloadPrintableHtml,
@@ -82,6 +83,10 @@ export function ReportsView({
   currency,
   onNotify,
 }: ReportsViewProps) {
+  const { lang, tr } = useLanguage();
+  const isEn = lang === 'en';
+  const alignClass = isEn ? 'text-left' : 'text-right';
+  const endAlignClass = isEn ? 'text-right' : 'text-left';
   const isAdmin = currentUser.role === 'admin';
   const [tab, setTab] = useState<'daily' | 'monthly' | 'annual'>('monthly');
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
@@ -111,7 +116,10 @@ export function ReportsView({
         .filter((r) => r.date.startsWith(selectedMonth))
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((r) => {
-          const row = emptyAgg(r.id, `${formatDateArabic(r.date)}${isAdmin && selectedUserId === 'all' ? ` — ${r.ownerName}` : ''}`);
+          const row = emptyAgg(
+            r.id,
+            `${formatDateArabic(r.date, lang)}${isAdmin && selectedUserId === 'all' ? ` — ${r.ownerName}` : ''}`,
+          );
           addToAgg(row, r);
           return row;
         });
@@ -122,7 +130,7 @@ export function ReportsView({
       for (const r of scopedReports) {
         if (!r.date.startsWith(selectedYear)) continue;
         const ym = r.date.slice(0, 7);
-        const row = map.get(ym) ?? emptyAgg(ym, formatMonthArabic(ym));
+        const row = map.get(ym) ?? emptyAgg(ym, formatMonthArabic(ym, lang));
         addToAgg(row, r);
         map.set(ym, row);
       }
@@ -132,15 +140,15 @@ export function ReportsView({
     const map = new Map<string, AggRow>();
     for (const r of scopedReports) {
       const y = r.date.slice(0, 4);
-      const row = map.get(y) ?? emptyAgg(y, `سنة ${y}`);
+      const row = map.get(y) ?? emptyAgg(y, isEn ? `Year ${y}` : `سنة ${y}`);
       addToAgg(row, r);
       map.set(y, row);
     }
     return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
-  }, [scopedReports, tab, selectedMonth, selectedYear, isAdmin, selectedUserId]);
+  }, [scopedReports, tab, selectedMonth, selectedYear, isAdmin, selectedUserId, lang, isEn]);
 
   const grand = useMemo(() => {
-    const g = emptyAgg('grand', 'المجموع العام');
+    const g = emptyAgg('grand', isEn ? 'Grand Total' : 'المجموع العام');
     for (const row of rows) {
       g.breakfastAmt += row.breakfastAmt;
       g.breakfastStudents += row.breakfastStudents;
@@ -157,41 +165,56 @@ export function ReportsView({
       g.totalAmount += row.totalAmount;
     }
     return g;
-  }, [rows]);
+  }, [rows, isEn]);
 
   const avg = (amount: number, students: number) => (students > 0 ? amount / students : 0);
 
   const activeOwnerLabel =
     isAdmin && selectedUserId !== 'all'
-      ? users.find((u) => u.id === selectedUserId)?.fullName ?? 'مستخدم'
+      ? users.find((u) => u.id === selectedUserId)?.fullName ?? tr('مستخدم', 'User')
       : isAdmin
-        ? 'جميع الوحدات والأمناء'
-        : `${currentUser.fullName} — ${currentUser.unitName} (${ROLE_LABELS[currentUser.role]})`;
+        ? tr('جميع الوحدات والأمناء', 'All units and officers')
+        : `${currentUser.fullName} — ${currentUser.unitName} (${getRoleLabel(currentUser.role, lang)})`;
 
   const periodTitle =
     tab === 'daily'
-      ? `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth)}`
+      ? tr(`التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}`, `Daily Report — ${formatMonthArabic(selectedMonth, lang)}`)
       : tab === 'monthly'
-        ? `التقرير الشهري لسنة ${selectedYear}`
-        : 'التقرير السنوي الشامل';
+        ? tr(`التقرير الشهري لسنة ${selectedYear}`, `Monthly Report — ${selectedYear}`)
+        : tr('التقرير السنوي الشامل', 'Annual Summary Report');
 
   const handleExport = () => {
     downloadCSV(
       `taklufati-${tab}-report.csv`,
-      [
-        'الفترة',
-        `مبلغ الفطور (${currency})`,
-        'متوسط الفطور للطالب',
-        `مبلغ الغداء (${currency})`,
-        'متوسط الغداء للطالب',
-        `مبلغ العشاء (${currency})`,
-        'متوسط العشاء للطالب',
-        'الوجبات المطهية',
-        'الوجبات المقدمة',
-        'إجمالي الطلبة',
-        `المبلغ الإجمالي (${currency})`,
-        'متوسط تكلفة الطالب',
-      ],
+      isEn
+        ? [
+            'Period',
+            `Breakfast (${currency})`,
+            'Breakfast / Student',
+            `Lunch (${currency})`,
+            'Lunch / Student',
+            `Dinner (${currency})`,
+            'Dinner / Student',
+            'Cooked Meals',
+            'Served Meals',
+            'Total Students',
+            `Total Amount (${currency})`,
+            'Avg Cost / Student',
+          ]
+        : [
+            'الفترة',
+            `مبلغ الفطور (${currency})`,
+            'متوسط الفطور للطالب',
+            `مبلغ الغداء (${currency})`,
+            'متوسط الغداء للطالب',
+            `مبلغ العشاء (${currency})`,
+            'متوسط العشاء للطالب',
+            'الوجبات المطهية',
+            'الوجبات المقدمة',
+            'إجمالي الطلبة',
+            `المبلغ الإجمالي (${currency})`,
+            'متوسط تكلفة الطالب',
+          ],
       [
         ...rows.map((r) => [
           r.label,
@@ -223,43 +246,46 @@ export function ReportsView({
         ],
       ],
     );
-    onNotify('تم حفظ وتصدير التقرير بصيغة CSV بنجاح.', 'ok');
+    onNotify(tr('تم حفظ وتصدير التقرير بصيغة CSV بنجاح.', 'Report exported as CSV successfully.'), 'ok');
   };
 
+  const perStudentSuffix = isEn ? '/student' : '/طالب';
+
   const buildPrintPayload = (): PrintReportInput => ({
+    lang,
     appTitle,
     periodTitle,
     ownerLabel: activeOwnerLabel,
     summaryCards: [
       {
-        label: 'فطور الصباح',
+        label: tr('فطور الصباح', 'Breakfast'),
         value: formatMoney(grand.breakfastAmt, currency),
-        sub: `للطالب: ${formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}`,
+        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}`,
       },
       {
-        label: 'وجبة الغداء',
+        label: tr('وجبة الغداء', 'Lunch'),
         value: formatMoney(grand.lunchAmt, currency),
-        sub: `للطالب: ${formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}`,
+        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}`,
       },
       {
-        label: 'وجبة العشاء',
+        label: tr('وجبة العشاء', 'Dinner'),
         value: formatMoney(grand.dinnerAmt, currency),
-        sub: `للطالب: ${formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}`,
+        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}`,
       },
       {
-        label: 'المجموع العام',
+        label: tr('المجموع العام', 'Grand Total'),
         value: formatMoney(grand.totalAmount, currency),
-        sub: `متوسط الطالب: ${formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}`,
+        sub: `${tr('متوسط الطالب:', 'Avg/student:')} ${formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}`,
       },
     ],
     rows: rows.map((r) => ({
       label: r.label,
       breakfastText: formatMoney(r.breakfastAmt, currency),
-      breakfastSub: `${formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}/طالب`,
+      breakfastSub: `${formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}${perStudentSuffix}`,
       lunchText: formatMoney(r.lunchAmt, currency),
-      lunchSub: `${formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}/طالب`,
+      lunchSub: `${formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}${perStudentSuffix}`,
       dinnerText: formatMoney(r.dinnerAmt, currency),
-      dinnerSub: `${formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}/طالب`,
+      dinnerSub: `${formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}${perStudentSuffix}`,
       cookedServed: `${r.totalCooked} / ${r.totalServed}`,
       students: String(r.totalStudents),
       totalAmount: formatMoney(r.totalAmount, currency),
@@ -303,13 +329,25 @@ export function ReportsView({
     setShowPrintPreview(true);
     const result = printReportDocument(printPayload);
     if (result === 'downloaded') {
-      onNotify('تم تنزيل نسخة جاهزة للطباعة (HTML) بشعار التطبيق والتاريخ والوقت.', 'ok');
+      onNotify(
+        tr(
+          'تم تنزيل نسخة جاهزة للطباعة (HTML) بشعار التطبيق والتاريخ والوقت.',
+          'Downloaded a print-ready HTML copy with logo, date, and time.',
+        ),
+        'ok',
+      );
     }
   };
 
   const handleDownloadPrintable = () => {
     downloadPrintableHtml(buildPrintableReportHtml(printPayload), `taklufati-${tab}-report`);
-    onNotify('تم حفظ نسخة التقرير الجاهزة للطباعة مع الشعار والتاريخ والوقت.', 'ok');
+    onNotify(
+      tr(
+        'تم حفظ نسخة التقرير الجاهزة للطباعة مع الشعار والتاريخ والوقت.',
+        'Saved print-ready report copy with logo, date, and time.',
+      ),
+      'ok',
+    );
   };
 
   return (
@@ -317,7 +355,7 @@ export function ReportsView({
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="taklufati-print-root">
-            <PrintableReportSheet data={printPayload} printedAt={printedAt} />
+            <PrintableReportSheet data={printPayload} printedAt={printedAt} lang={lang} />
           </div>,
           document.body,
         )}
@@ -346,7 +384,7 @@ export function ReportsView({
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[42px]"
           >
             <FileText className="h-4 w-4" />
-            <span>نسخة للطباعة</span>
+            <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
           </button>
           <button
             type="button"
@@ -354,7 +392,7 @@ export function ReportsView({
             className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[42px]"
           >
             <Printer className="h-4 w-4" />
-            <span>طباعة التقرير</span>
+            <span>{tr('طباعة التقرير', 'Print Report')}</span>
           </button>
         </div>
       </div>
@@ -364,9 +402,9 @@ export function ReportsView({
         <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
           {(
             [
-              ['daily', 'اليومي'],
-              ['monthly', 'الشهري'],
-              ['annual', 'السنوي'],
+              ['daily', tr('اليومي', 'Daily')],
+              ['monthly', tr('الشهري', 'Monthly')],
+              ['annual', tr('السنوي', 'Annual')],
             ] as const
           ).map(([val, label]) => (
             <button
@@ -393,7 +431,7 @@ export function ReportsView({
             >
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
-                  {formatMonthArabic(m)}
+                  {formatMonthArabic(m, lang)}
                 </option>
               ))}
             </select>
@@ -406,7 +444,7 @@ export function ReportsView({
             >
               {availableYears.map((y) => (
                 <option key={y} value={y}>
-                  سنة {y}
+                  {isEn ? `Year ${y}` : `سنة ${y}`}
                 </option>
               ))}
             </select>
@@ -417,7 +455,7 @@ export function ReportsView({
               onChange={(e) => setSelectedUserId(e.target.value)}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
             >
-              <option value="all">جميع المستخدمين والوحدات</option>
+              <option value="all">{tr('جميع المستخدمين والوحدات', 'All users & units')}</option>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.fullName} — {u.unitName}
@@ -431,39 +469,39 @@ export function ReportsView({
       {/* Summary Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print-break-inside-avoid">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">فطور الصباح</p>
-          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+          <p className="text-xs text-slate-500">{tr('فطور الصباح', 'Breakfast')}</p>
+          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.breakfastAmt, currency)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            للطالب: {formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}
+            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">وجبة الغداء</p>
-          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+          <p className="text-xs text-slate-500">{tr('وجبة الغداء', 'Lunch')}</p>
+          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.lunchAmt, currency)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            للطالب: {formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}
+            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">وجبة العشاء</p>
-          <p className="mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white text-right">
+          <p className="text-xs text-slate-500">{tr('وجبة العشاء', 'Dinner')}</p>
+          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
             {formatMoney(grand.dinnerAmt, currency)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            للطالب: {formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}
+            {tr('للطالب:', 'Per student:')} {formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}
           </p>
         </div>
         <div className="rounded-xl border border-teal-700/25 bg-teal-50/60 dark:bg-teal-950/30 p-4">
-          <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">المجموع العام</p>
-          <p className="mt-1.5 font-num text-xl font-bold text-teal-800 dark:text-teal-300 text-right">
+          <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">{tr('المجموع العام', 'Grand Total')}</p>
+          <p className={`mt-1.5 font-num text-xl font-bold text-teal-800 dark:text-teal-300 ${alignClass}`}>
             {formatMoney(grand.totalAmount, currency)}
           </p>
           <p className="mt-1 text-xs text-teal-700 dark:text-teal-400">
-            متوسط الطالب: {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
+            {tr('متوسط الطالب:', 'Avg/student:')} {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
           </p>
         </div>
       </section>
@@ -471,17 +509,17 @@ export function ReportsView({
       {/* Detailed Report Table */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="overflow-x-auto table-scroll">
-          <table className="w-full text-sm text-right">
+          <table className={`w-full text-sm ${alignClass}`}>
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
-                <th className="py-3 px-4 whitespace-nowrap">الفترة</th>
-                <th className="py-3 px-4 whitespace-nowrap">فطور الصباح</th>
-                <th className="py-3 px-4 whitespace-nowrap">وجبة الغداء</th>
-                <th className="py-3 px-4 whitespace-nowrap">وجبة العشاء</th>
-                <th className="py-3 px-4 whitespace-nowrap">المطهية / المقدمة</th>
-                <th className="py-3 px-4 whitespace-nowrap">الطلبة</th>
-                <th className="py-3 px-4 whitespace-nowrap">الإجمالي</th>
-                <th className="py-3 px-4 whitespace-nowrap text-left">تكلفة الطالب</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('الفترة', 'Period')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح', 'Breakfast')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة الغداء', 'Lunch')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة العشاء', 'Dinner')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('المطهية / المقدمة', 'Cooked / Served')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('الطلبة', 'Students')}</th>
+                <th className="py-3 px-4 whitespace-nowrap">{tr('الإجمالي', 'Total')}</th>
+                <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('تكلفة الطالب', 'Cost / Student')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -492,26 +530,26 @@ export function ReportsView({
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-xs">
                     <p className="font-num font-semibold">{formatMoney(r.breakfastAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}/طالب</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.breakfastAmt, r.breakfastStudents), currency)}{perStudentSuffix}</p>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-xs">
                     <p className="font-num font-semibold">{formatMoney(r.lunchAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}/طالب</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.lunchAmt, r.lunchStudents), currency)}{perStudentSuffix}</p>
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap text-xs">
                     <p className="font-num font-semibold">{formatMoney(r.dinnerAmt, currency)}</p>
-                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}/طالب</p>
+                    <p className="text-[11px] text-slate-500">{formatMoney(avg(r.dinnerAmt, r.dinnerStudents), currency)}{perStudentSuffix}</p>
                   </td>
-                  <td className="py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 text-right whitespace-nowrap">
+                  <td className={`py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 ${alignClass} whitespace-nowrap`}>
                     {r.totalCooked} / {r.totalServed}
                   </td>
-                  <td className="py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 text-right whitespace-nowrap">
+                  <td className={`py-3 px-4 font-num text-xs text-slate-700 dark:text-slate-300 ${alignClass} whitespace-nowrap`}>
                     {r.totalStudents}
                   </td>
-                  <td className="py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 text-right whitespace-nowrap">
+                  <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${alignClass} whitespace-nowrap`}>
                     {formatMoney(r.totalAmount, currency)}
                   </td>
-                  <td className="py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 text-left whitespace-nowrap">
+                  <td className={`py-3 px-4 font-num text-xs font-bold text-teal-700 dark:text-teal-400 ${endAlignClass} whitespace-nowrap`}>
                     {formatMoney(avg(r.totalAmount, r.totalStudents), currency)}
                   </td>
                 </tr>
@@ -519,17 +557,17 @@ export function ReportsView({
               {rows.length > 0 && (
                 <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700">
                   <td className="py-3.5 px-4 text-slate-900 dark:text-white">{grand.label}</td>
-                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.breakfastAmt, currency)}</td>
-                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.lunchAmt, currency)}</td>
-                  <td className="py-3.5 px-4 font-num text-xs text-right">{formatMoney(grand.dinnerAmt, currency)}</td>
-                  <td className="py-3.5 px-4 font-num text-xs text-right">
+                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.breakfastAmt, currency)}</td>
+                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.lunchAmt, currency)}</td>
+                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{formatMoney(grand.dinnerAmt, currency)}</td>
+                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>
                     {grand.totalCooked} / {grand.totalServed}
                   </td>
-                  <td className="py-3.5 px-4 font-num text-xs text-right">{grand.totalStudents}</td>
-                  <td className="py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 text-right">
+                  <td className={`py-3.5 px-4 font-num text-xs ${alignClass}`}>{grand.totalStudents}</td>
+                  <td className={`py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 ${alignClass}`}>
                     {formatMoney(grand.totalAmount, currency)}
                   </td>
-                  <td className="py-3.5 px-4 font-num text-xs text-teal-700 dark:text-teal-400 text-left">
+                  <td className={`py-3.5 px-4 font-num text-xs text-teal-700 dark:text-teal-400 ${endAlignClass}`}>
                     {formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}
                   </td>
                 </tr>
@@ -537,7 +575,7 @@ export function ReportsView({
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                    لا توجد بيانات مسجلة ضمن هذه الفترة.
+                    {tr('لا توجد بيانات مسجلة ضمن هذه الفترة.', 'No data recorded for this period.')}
                   </td>
                 </tr>
               )}
@@ -551,16 +589,19 @@ export function ReportsView({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label="معاينة التقرير للطباعة"
+          aria-label={tr('معاينة التقرير للطباعة', 'Report print preview')}
         >
           <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 shrink-0">
               <div>
                 <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                  معاينة التقرير الجاهز للطباعة
+                  {tr('معاينة التقرير الجاهز للطباعة', 'Print-Ready Report Preview')}
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  إذا لم تفتح نافذة الطباعة تلقائياً داخل هذا الإطار، استخدم زر «نسخة للطباعة» ثم اطبع الملف.
+                  {tr(
+                    'إذا لم تفتح نافذة الطباعة تلقائياً داخل هذا الإطار، استخدم زر «نسخة للطباعة» ثم اطبع الملف.',
+                    'If the print dialog does not open inside this frame, use "Printable Copy" and print the file.',
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -570,7 +611,7 @@ export function ReportsView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 min-h-[38px]"
                 >
                   <FileText className="h-4 w-4" />
-                  <span>نسخة للطباعة</span>
+                  <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
                 </button>
                 <button
                   type="button"
@@ -578,19 +619,22 @@ export function ReportsView({
                     setPrintedAt(new Date());
                     const res = printReportDocument(printPayload);
                     if (res === 'downloaded') {
-                      onNotify('تم تنزيل نسخة جاهزة للطباعة (HTML).', 'ok');
+                      onNotify(
+                        tr('تم تنزيل نسخة جاهزة للطباعة (HTML).', 'Downloaded print-ready HTML copy.'),
+                        'ok',
+                      );
                     }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 min-h-[38px]"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>طباعة الآن</span>
+                  <span>{tr('طباعة الآن', 'Print Now')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowPrintPreview(false)}
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800 min-w-[38px] min-h-[38px] flex items-center justify-center"
-                  aria-label="إغلاق المعاينة"
+                  aria-label={tr('إغلاق المعاينة', 'Close preview')}
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -598,7 +642,7 @@ export function ReportsView({
             </div>
             <div className="flex-1 overflow-auto bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-6">
               <div className="mx-auto max-w-4xl rounded-lg border border-slate-300 shadow-md overflow-hidden bg-white">
-                <PrintableReportSheet data={printPayload} printedAt={printedAt} />
+                <PrintableReportSheet data={printPayload} printedAt={printedAt} lang={lang} />
               </div>
             </div>
           </div>

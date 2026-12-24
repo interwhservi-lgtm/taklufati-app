@@ -1,16 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { UserPublic, WorkspacePayload } from '../types.ts';
-import { supabase } from '../lib/supabase.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import { LiveDateTime } from './LiveDateTime.tsx';
-
-const AUTH_EMAIL_DOMAIN = 'taklufati.app';
-
-function toAuthEmail(usernameOrEmail: string): string {
-  const cleaned = usernameOrEmail.trim().toLowerCase();
-  return cleaned.includes('@') ? cleaned : `${cleaned}@${AUTH_EMAIL_DOMAIN}`;
-}
+import { LanguageToggle, getBrandName, useLanguage } from '../lib/i18n.tsx';
 
 interface AuthScreenProps {
   needsSetup: boolean;
@@ -29,6 +22,8 @@ export function AuthScreen({
   onToggleDarkMode,
   onAuthenticated,
 }: AuthScreenProps) {
+  const { lang, tr } = useLanguage();
+  const brandName = getBrandName(lang);
   const [mode, setMode] = useState<'setup' | 'login'>(needsSetup ? 'setup' : 'login');
   const [fullName, setFullName] = useState('');
   const [customTitle, setCustomTitle] = useState(appTitle || 'تكلفتي — حساب تكلفة الوجبات والتقارير');
@@ -44,6 +39,10 @@ export function AuthScreen({
   });
 
   useEffect(() => {
+    setMode(needsSetup ? 'setup' : 'login');
+  }, [needsSetup]);
+
+  useEffect(() => {
     if (!showSplash) return;
     const timer = window.setTimeout(() => setShowSplash(false), 2450);
     return () => window.clearTimeout(timer);
@@ -54,75 +53,55 @@ export function AuthScreen({
     setError(null);
     setSubmitting(true);
     try {
-      const cleanUsername = username.trim().toLowerCase();
-      const email = toAuthEmail(cleanUsername);
+      const endpoint = mode === 'setup' ? '/api/auth/setup' : '/api/auth/login';
+      const body =
+        mode === 'setup'
+          ? { fullName, username, password, appTitle: customTitle }
+          : { username, password };
 
-      if (mode === 'setup') {
-        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: fullName.trim(),
-              username: cleanUsername,
-              role: 'admin',
-              app_title: customTitle.trim(),
-            },
-          },
-        });
-
-        if (signUpError || !signUpData.user) {
-          setError(signUpError?.message ?? 'تعذّر إنشاء حساب المدير.');
-          return;
-        }
-
-        if (!signUpData.session) {
-          setError('تم إنشاء الحساب. فعّل Auto Confirm User في Supabase أو أكّد البريد ثم سجّل الدخول.');
-          setMode('login');
-          return;
-        }
-      }
-
-      const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'taklufati-spa',
+        },
+        body: JSON.stringify(body),
       });
-
-      if (authError || !data.session || !data.user) {
-        setError('اسم المستخدم أو كلمة المرور غير صحيحة.');
+      const contentType = res.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        setError(
+          tr(
+            'واجهة الخادم (/api) غير متاحة على هذه الاستضافة. تأكد من رفع آخر نسخة وتشغيل متغيرات البيئة في Vercel.',
+            'The API endpoint (/api) is not reachable on this host. Ensure the latest files are deployed and Vercel environment variables are configured.',
+          ),
+        );
         return;
       }
-
-      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
-      const resolvedName =
-        typeof meta.full_name === 'string' && meta.full_name.trim()
-          ? meta.full_name.trim()
-          : cleanUsername;
-      const resolvedRole =
-        meta.role === 'admin' || meta.role === 'storekeeper' || meta.role === 'supervisor'
-          ? meta.role
-          : 'admin';
-
-      const userPublic = {
-        id: data.user.id,
-        username:
-          typeof meta.username === 'string' && meta.username.trim()
-            ? meta.username.trim()
-            : cleanUsername,
-        fullName: resolvedName,
-        role: resolvedRole,
-      } as UserPublic;
-
-      const workspacePayload = {
-        appTitle:
-          typeof meta.app_title === 'string' && meta.app_title.trim()
-            ? meta.app_title.trim()
-            : customTitle.trim() || appTitle,
-      } as WorkspacePayload;
-
-      onAuthenticated(data.session.access_token, userPublic, workspacePayload);
+      const data = (await res.json()) as {
+        error?: string;
+        token?: string;
+        user?: UserPublic;
+        workspace?: WorkspacePayload;
+      };
+      if (!res.ok || !data.token || !data.user || !data.workspace) {
+        setError(
+          data.error ??
+            tr(
+              'تعذّر إتمام الطلب، يرجى المحاولة مجدداً.',
+              'Could not complete the request. Please try again.',
+            ),
+        );
+        return;
+      }
+      onAuthenticated(data.token, data.user, data.workspace);
     } catch {
-      setError('تعذّر الاتصال بقاعدة المصادقة. تحقق من الشبكة ثم أعد المحاولة.');
+      setError(
+        tr(
+          'تعذّر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.',
+          'Unable to reach the server. Check your connection and try again.',
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +117,7 @@ export function AuthScreen({
           <div className="flex flex-col items-center gap-4 animate-splash-logo">
             <BrandLogo size={92} />
             <span className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
-              تكلفتي
+              {brandName}
             </span>
           </div>
         </div>
@@ -150,18 +129,29 @@ export function AuthScreen({
             <div className="flex items-center gap-3">
               <BrandLogo size={38} />
               <span className="font-display text-xl font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                تكلفتي
+                {brandName}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onToggleDarkMode}
-              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              title={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-w-[40px] min-h-[40px] shrink-0"
-            >
-              {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageToggle compact />
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                aria-label={
+                  darkMode
+                    ? tr('تفعيل الوضع النهاري', 'Enable light mode')
+                    : tr('تفعيل الوضع الليلي', 'Enable dark mode')
+                }
+                title={
+                  darkMode
+                    ? tr('تفعيل الوضع النهاري', 'Enable light mode')
+                    : tr('تفعيل الوضع الليلي', 'Enable dark mode')
+                }
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors min-w-[40px] min-h-[40px] shrink-0"
+              >
+                {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
+              </button>
+            </div>
           </div>
           <LiveDateTime variant="compact" className="pt-2 border-t border-slate-200/70 dark:border-slate-800" />
         </div>
@@ -169,15 +159,25 @@ export function AuthScreen({
         <div className="my-auto py-10 w-full max-w-md mx-auto">
           <div className="animate-auth-rise" style={{ animationDelay: '1.9s' }}>
             <p className="text-xs font-medium text-teal-700 dark:text-teal-400">
-              {mode === 'setup' ? 'التهيئة الأولى للتطبيق' : 'تسجيل الدخول الآمن'}
+              {mode === 'setup'
+                ? tr('التهيئة الأولى للتطبيق', 'Initial App Setup')
+                : tr('تسجيل الدخول الآمن', 'Secure Sign In')}
             </p>
             <h1 className="mt-2 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-snug text-balance">
-              {mode === 'setup' ? 'إنشاء حساب مدير التطبيق' : 'الدخول إلى حسابك'}
+              {mode === 'setup'
+                ? tr('إنشاء حساب مدير التطبيق', 'Create Admin Account')
+                : tr('الدخول إلى حسابك', 'Sign in to your account')}
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               {mode === 'setup'
-                ? 'أنشئ اسم المستخدم وكلمة المرور الخاصة بالمدير لإضافة أمناء المخازن ورؤساء المصالح ومتابعة تقاريرهم.'
-                : 'أدخل اسم المستخدم وكلمة المرور المسجلة لك من قِبل مدير التطبيق.'}
+                ? tr(
+                    'أنشئ اسم المستخدم وكلمة المرور الخاصة بالمدير لإضافة أمناء المخازن ورؤساء المصالح ومتابعة تقاريرهم.',
+                    'Set up the admin username and password to add storekeepers and department heads and manage their reports.',
+                  )
+                : tr(
+                    'أدخل اسم المستخدم وكلمة المرور المسجلة لك من قِبل مدير التطبيق.',
+                    'Enter the username and password assigned to you by the app administrator.',
+                  )}
             </p>
           </div>
 
@@ -187,7 +187,7 @@ export function AuthScreen({
               onClick={() => setMode('login')}
               className="mt-3 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-400"
             >
-              لديك حساب؟ العودة لتسجيل الدخول
+              {tr('لديك حساب؟ العودة لتسجيل الدخول', 'Already have an account? Back to sign in')}
             </button>
           )}
 
@@ -196,7 +196,7 @@ export function AuthScreen({
               <div className="space-y-4 animate-auth-rise" style={{ animationDelay: '2.0s' }}>
                 <div>
                   <label htmlFor="auth-fullname" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    الاسم الكامل للمدير
+                    {tr('الاسم الكامل للمدير', 'Admin Full Name')}
                   </label>
                   <input
                     id="auth-fullname"
@@ -204,13 +204,13 @@ export function AuthScreen({
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="مثال: محمد لخضاري"
+                    placeholder={tr('مثال: محمد لخضاري', 'e.g., Alex Morgan')}
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 min-h-[44px]"
                   />
                 </div>
                 <div>
                   <label htmlFor="auth-title" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    اسم التطبيق / المؤسسة
+                    {tr('اسم التطبيق / المؤسسة', 'App / Organization Name')}
                   </label>
                   <input
                     id="auth-title"
@@ -226,7 +226,7 @@ export function AuthScreen({
 
             <div className="animate-auth-rise" style={{ animationDelay: '2.1s' }}>
               <label htmlFor="auth-username" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                اسم المستخدم
+                {tr('اسم المستخدم', 'Username')}
               </label>
               <input
                 id="auth-username"
@@ -243,7 +243,12 @@ export function AuthScreen({
 
             <div className="animate-auth-rise" style={{ animationDelay: '2.25s' }}>
               <label htmlFor="auth-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                كلمة المرور {mode === 'setup' && <span className="font-normal text-slate-400">(6 أحرف على الأقل)</span>}
+                {tr('كلمة المرور', 'Password')}{' '}
+                {mode === 'setup' && (
+                  <span className="font-normal text-slate-400">
+                    {tr('(6 أحرف على الأقل)', '(at least 6 characters)')}
+                  </span>
+                )}
               </label>
               <div className="relative">
                 <input
@@ -256,13 +261,21 @@ export function AuthScreen({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 dark:text-white text-left placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 min-h-[44px]"
+                  className={`w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 text-sm text-slate-900 dark:text-white text-left placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20 min-h-[44px] ${
+                    lang === 'en' ? 'pl-3.5 pr-10' : 'pl-10 pr-3.5'
+                  }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((s) => !s)}
-                  className="absolute inset-y-0 left-0 flex items-center px-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                  aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                  className={`absolute inset-y-0 flex items-center px-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 ${
+                    lang === 'en' ? 'right-0' : 'left-0'
+                  }`}
+                  aria-label={
+                    showPassword
+                      ? tr('إخفاء كلمة المرور', 'Hide password')
+                      : tr('إظهار كلمة المرور', 'Show password')
+                  }
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -287,13 +300,14 @@ export function AuthScreen({
               {mode === 'setup' ? <ShieldCheck className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
               <span>
                 {submitting
-                  ? 'جارٍ التحقق...'
+                  ? tr('جارٍ التحقق...', 'Verifying...')
                   : mode === 'setup'
-                    ? 'إنشاء حساب المدير والدخول'
-                    : 'تسجيل الدخول'}
+                    ? tr('إنشاء حساب المدير والدخول', 'Create Admin Account & Sign In')
+                    : tr('تسجيل الدخول', 'Sign In')}
               </span>
             </button>
           </form>
+
         </div>
       </div>
 
@@ -304,7 +318,7 @@ export function AuthScreen({
         {!imgFailed ? (
           <img
             src={HERO_IMAGE}
-            alt="قاعة مطعم حديثة ومرتبة"
+            alt={tr('قاعة مطعم حديثة ومرتبة', 'Modern dining hall')}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="h-full w-full object-cover"
@@ -315,16 +329,23 @@ export function AuthScreen({
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
         <div className="absolute bottom-0 inset-x-0 p-12 text-white">
           <h2 className="font-display text-3xl font-bold leading-snug max-w-lg text-balance">
-            حساب دقيق لتكلفة الوجبات المقدمة ونصيب الطالب الواحد مع تقارير يومية وشهرية وسنوية
+            {tr(
+              'حساب دقيق لتكلفة الوجبات المقدمة ونصيب الطالب الواحد مع تقارير يومية وشهرية وسنوية',
+              'Accurate meal cost tracking and per-student calculation with daily, monthly, and annual reports',
+            )}
           </h2>
           <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-2 gap-6 max-w-lg text-xs">
             <div>
-              <p className="text-white/60">خصوصية كاملة</p>
-              <p className="mt-1 font-semibold text-white">حساب مستقل لكل موظف</p>
+              <p className="text-white/60">{tr('خصوصية كاملة', 'Full Privacy')}</p>
+              <p className="mt-1 font-semibold text-white">
+                {tr('حساب مستقل لكل موظف', 'Isolated account per staff member')}
+              </p>
             </div>
             <div>
-              <p className="text-white/60">مزامنة ذكية</p>
-              <p className="mt-1 font-semibold text-white">حفظ تلقائي عند الاتصال</p>
+              <p className="text-white/60">{tr('مزامنة ذكية', 'Smart Sync')}</p>
+              <p className="mt-1 font-semibold text-white">
+                {tr('حفظ تلقائي عند الاتصال', 'Automatic cloud sync when online')}
+              </p>
             </div>
           </div>
         </div>

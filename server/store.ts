@@ -40,7 +40,10 @@ interface PersistedSessionEntry {
   createdAt: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = IS_VERCEL
+  ? path.join('/tmp', 'taklufati-data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'reports-store-v2.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions-store.json');
 const MAX_SESSIONS_PER_USER = 25;
@@ -218,7 +221,6 @@ export function createSession(user: StoredUser): string {
   });
   pruneUserSessions(user.id);
   writeSessionsToDisk();
-  void persistSessionsNow();
   return rawToken;
 }
 
@@ -231,7 +233,42 @@ export function getSession(rawToken: string): ActiveSession | null {
   if (!latest || !latest.active) {
     sessions.delete(key);
     writeSessionsToDisk();
-    void persistSessionsNow();
+    return null;
+  }
+  return {
+    userId: latest.id,
+    role: latest.role,
+    fullName: latest.fullName,
+    username: latest.username,
+    unitName: latest.unitName,
+  };
+}
+
+/**
+ * Serverless-safe session resolver:
+ * Ensures Supabase state is hydrated on cold starts and re-syncs once
+ * if a valid session token was created on another Vercel instance.
+ */
+export async function resolveSession(rawToken: string): Promise<ActiveSession | null> {
+  if (!rawToken) return null;
+  await hydrateFromSupabaseIfConfigured(false);
+
+  const key = hashSessionToken(rawToken);
+  let sess = sessions.get(key);
+  if (!sess && isSupabaseConfigured()) {
+    await hydrateFromSupabaseIfConfigured(true);
+    sess = sessions.get(key);
+  }
+  if (!sess) return null;
+
+  let latest = state.users.find((u) => u.id === sess.userId);
+  if (!latest && isSupabaseConfigured()) {
+    await hydrateFromSupabaseIfConfigured(true);
+    latest = state.users.find((u) => u.id === sess.userId);
+  }
+  if (!latest || !latest.active) {
+    sessions.delete(key);
+    await persistSessionsNow();
     return null;
   }
   return {
@@ -248,7 +285,6 @@ export function revokeSession(rawToken: string): void {
   const key = hashSessionToken(rawToken);
   if (sessions.delete(key)) {
     writeSessionsToDisk();
-    void persistSessionsNow();
   }
 }
 
@@ -262,7 +298,6 @@ export function revokeUserSessions(userId: string): void {
   }
   if (removed) {
     writeSessionsToDisk();
-    void persistSessionsNow();
   }
 }
 
@@ -746,9 +781,10 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
   if (!force && Date.now() - lastHydratedAt < SUPABASE_REFRESH_TTL_MS) return;
 
   try {
-    const settingsQuery = sessionsHydratedFromSupabase
-      ? 'app_settings?id=in.(default,latest_update)&select=*'
-      : 'app_settings?id=in.(default,latest_update,active_sessions)&select=*';
+    const shouldFetchSessions = force || !sessionsHydratedFromSupabase;
+    const settingsQuery = shouldFetchSessions
+      ? 'app_settings?id=in.(default,latest_update,active_sessions)&select=*'
+      : 'app_settings?id=in.(default,latest_update)&select=*';
     const [usersRes, reportsRes, settingsRes, snapRes] = await Promise.all([
       supabaseRequest('app_users?select=*&order=created_at.asc', 'app_users'),
       supabaseRequest('meal_reports?select=*&order=report_date.desc,updated_at.desc', 'meal_reports'),
@@ -770,27 +806,41 @@ export async function hydrateFromSupabaseIfConfigured(force = true): Promise<voi
     const remoteSettingsRow = settingsRows.find((r) => r.id === 'default');
     const remoteUpdateRow = settingsRows.find((r) => r.id === 'latest_update');
     const remoteSessionsRow = settingsRows.find((r) => r.id === 'active_sessions');
-    if (!sessionsHydratedFromSupabase) {
+    if (shouldFetchSessions) {
       sessionsHydratedFromSupabase = true;
       if (remoteSessionsRow?.social_links && typeof remoteSessionsRow.social_links === 'object') {
-        let mergedAny = false;
+        const nextSessions = new Map<string, PersistedSessionEntry>();
         for (const [tokenHash, entry] of Object.entries(
           remoteSessionsRow.social_links as Record<string, unknown>,
         )) {
           if (!/^[a-f0-9]{64}$/i.test(tokenHash) || !entry || typeof entry !== 'object') continue;
           const rec = entry as Record<string, unknown>;
           const userId = typeof rec.userId === 'string' ? rec.userId.trim() : '';
-          if (!userId || sessions.has(tokenHash)) continue;
-          sessions.set(tokenHash, {
+          if (!userId) continue;
+          nextSessions.set(tokenHash, {
             userId,
             createdAt:
               typeof rec.createdAt === 'string' && rec.createdAt
                 ? rec.createdAt
                 : new Date().toISOString(),
           });
-          mergedAny = true;
         }
-        if (mergedAny) writeSessionsToDisk();
+        if (force) {
+          sessions.clear();
+          for (const [hash, entry] of nextSessions.entries()) {
+            sessions.set(hash, entry);
+          }
+          writeSessionsToDisk();
+        } else {
+          let mergedAny = false;
+          for (const [hash, entry] of nextSessions.entries()) {
+            if (!sessions.has(hash)) {
+              sessions.set(hash, entry);
+              mergedAny = true;
+            }
+          }
+          if (mergedAny) writeSessionsToDisk();
+        }
       }
     }
     const snapPayload = snapRows[0]?.payload;
