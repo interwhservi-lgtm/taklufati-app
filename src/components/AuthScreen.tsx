@@ -1,8 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
 import type { UserPublic, WorkspacePayload } from '../types.ts';
+import { supabase } from '../lib/supabase.ts';
 import { BrandLogo } from './BrandLogo.tsx';
 import { LiveDateTime } from './LiveDateTime.tsx';
+
+const AUTH_EMAIL_DOMAIN = 'taklufati.app';
+
+function toAuthEmail(usernameOrEmail: string): string {
+  const cleaned = usernameOrEmail.trim().toLowerCase();
+  return cleaned.includes('@') ? cleaned : `${cleaned}@${AUTH_EMAIL_DOMAIN}`;
+}
 
 interface AuthScreenProps {
   needsSetup: boolean;
@@ -46,34 +54,75 @@ export function AuthScreen({
     setError(null);
     setSubmitting(true);
     try {
-      const endpoint = mode === 'setup' ? '/api/auth/setup' : '/api/auth/login';
-      const body =
-        mode === 'setup'
-          ? { fullName, username, password, appTitle: customTitle }
-          : { username, password };
+      const cleanUsername = username.trim().toLowerCase();
+      const email = toAuthEmail(cleanUsername);
 
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'taklufati-spa',
-        },
-        body: JSON.stringify(body),
+      if (mode === 'setup') {
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              username: cleanUsername,
+              role: 'admin',
+              app_title: customTitle.trim(),
+            },
+          },
+        });
+
+        if (signUpError || !signUpData.user) {
+          setError(signUpError?.message ?? 'تعذّر إنشاء حساب المدير.');
+          return;
+        }
+
+        if (!signUpData.session) {
+          setError('تم إنشاء الحساب. فعّل Auto Confirm User في Supabase أو أكّد البريد ثم سجّل الدخول.');
+          setMode('login');
+          return;
+        }
+      }
+
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
       });
-      const data = (await res.json()) as {
-        error?: string;
-        token?: string;
-        user?: UserPublic;
-        workspace?: WorkspacePayload;
-      };
-      if (!res.ok || !data.token || !data.user || !data.workspace) {
-        setError(data.error ?? 'تعذّر إتمام الطلب، يرجى المحاولة مجدداً.');
+
+      if (authError || !data.session || !data.user) {
+        setError('اسم المستخدم أو كلمة المرور غير صحيحة.');
         return;
       }
-      onAuthenticated(data.token, data.user, data.workspace);
+
+      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>;
+      const resolvedName =
+        typeof meta.full_name === 'string' && meta.full_name.trim()
+          ? meta.full_name.trim()
+          : cleanUsername;
+      const resolvedRole =
+        meta.role === 'admin' || meta.role === 'storekeeper' || meta.role === 'supervisor'
+          ? meta.role
+          : 'admin';
+
+      const userPublic = {
+        id: data.user.id,
+        username:
+          typeof meta.username === 'string' && meta.username.trim()
+            ? meta.username.trim()
+            : cleanUsername,
+        fullName: resolvedName,
+        role: resolvedRole,
+      } as UserPublic;
+
+      const workspacePayload = {
+        appTitle:
+          typeof meta.app_title === 'string' && meta.app_title.trim()
+            ? meta.app_title.trim()
+            : customTitle.trim() || appTitle,
+      } as WorkspacePayload;
+
+      onAuthenticated(data.session.access_token, userPublic, workspacePayload);
     } catch {
-      setError('تعذّر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.');
+      setError('تعذّر الاتصال بقاعدة المصادقة. تحقق من الشبكة ثم أعد المحاولة.');
     } finally {
       setSubmitting(false);
     }
@@ -245,7 +294,6 @@ export function AuthScreen({
               </span>
             </button>
           </form>
-
         </div>
       </div>
 
