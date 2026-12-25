@@ -14,6 +14,7 @@ import {
   type PrintReportInput,
 } from '../lib/printReport.ts';
 import { PrintableReportSheet } from './PrintableReportSheet.tsx';
+import { MultiSelectDropdown } from './MultiSelectDropdown.tsx';
 
 interface ReportsViewProps {
   reports: DailyReport[];
@@ -127,6 +128,8 @@ export function ReportsView({
   const [tab, setTab] = useState<'daily' | 'monthly' | 'annual'>('monthly');
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [fromDay, setFromDay] = useState<string>('');
+  const [toDay, setToDay] = useState<string>('');
   const [selectedYear, setSelectedYear] = useState(() => new Date().toISOString().slice(0, 4));
   const [selectedMeals, setSelectedMeals] = useState<MealSlotKey[]>([...ALL_MEAL_SLOTS]);
   const [selectedMealTypes, setSelectedMealTypes] = useState<MealTypeKey[]>([...ALL_MEAL_TYPES]);
@@ -163,10 +166,35 @@ export function ReportsView({
   }, [reports, isAdmin, selectedUserId]);
 
   const availableMonths = useMemo(() => {
-    const s = new Set<string>([new Date().toISOString().slice(0, 7)]);
+    const s = new Set<string>();
+    const currentYear = new Date().toISOString().slice(0, 4);
+    for (let m = 1; m <= 12; m += 1) {
+      s.add(`${currentYear}-${String(m).padStart(2, '0')}`);
+    }
+    s.add(new Date().toISOString().slice(0, 7));
     scopedReports.forEach((r) => s.add(r.date.slice(0, 7)));
     return Array.from(s).sort().reverse();
   }, [scopedReports]);
+
+  const daysInSelectedMonth = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    if (!y || !m) return 31;
+    return new Date(y, m, 0).getDate();
+  }, [selectedMonth]);
+
+  const dayOptions = useMemo(
+    () => Array.from({ length: daysInSelectedMonth }, (_, i) => i + 1),
+    [daysInSelectedMonth],
+  );
+
+  const normalizedDayRange = useMemo(() => {
+    if (!fromDay && !toDay) return null;
+    const rawFrom = fromDay ? Number(fromDay) : 1;
+    const rawTo = toDay ? Number(toDay) : daysInSelectedMonth;
+    const start = Math.max(1, Math.min(rawFrom, rawTo));
+    const end = Math.min(daysInSelectedMonth, Math.max(rawFrom, rawTo));
+    return { start, end };
+  }, [fromDay, toDay, daysInSelectedMonth]);
 
   const availableYears = useMemo(() => {
     const s = new Set<string>([new Date().toISOString().slice(0, 4)]);
@@ -177,7 +205,12 @@ export function ReportsView({
   const rows: AggRow[] = useMemo(() => {
     if (tab === 'daily') {
       return scopedReports
-        .filter((r) => r.date.startsWith(selectedMonth))
+        .filter((r) => {
+          if (!r.date.startsWith(selectedMonth)) return false;
+          if (!normalizedDayRange) return true;
+          const dayNum = Number(r.date.slice(8, 10));
+          return dayNum >= normalizedDayRange.start && dayNum <= normalizedDayRange.end;
+        })
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((r) => {
           const row = emptyAgg(r.id, formatDateArabic(r.date, lang));
@@ -209,7 +242,7 @@ export function ReportsView({
       map.set(y, row);
     }
     return Array.from(map.values()).sort((a, b) => b.key.localeCompare(a.key));
-  }, [scopedReports, tab, selectedMonth, selectedYear, isAdmin, selectedUserId, lang, isEn]);
+  }, [scopedReports, tab, selectedMonth, normalizedDayRange, selectedYear, isAdmin, selectedUserId, lang, isEn]);
 
   const grand = useMemo(() => {
     const g = emptyAgg('grand', isEn ? 'Grand Total' : 'المجموع العام');
@@ -245,9 +278,21 @@ export function ReportsView({
         ? tr('جميع الوحدات والأمناء', 'All units and officers')
         : `${currentUser.fullName} — ${currentUser.unitName} (${getRoleLabel(currentUser.role, lang)})`;
 
+  const dayRangeSuffix = normalizedDayRange
+    ? normalizedDayRange.start === normalizedDayRange.end
+      ? tr(` (يوم ${normalizedDayRange.start})`, ` (Day ${normalizedDayRange.start})`)
+      : tr(
+          ` (من ${normalizedDayRange.start} إلى ${normalizedDayRange.end})`,
+          ` (${normalizedDayRange.start} to ${normalizedDayRange.end})`,
+        )
+    : '';
+
   const periodTitle =
     tab === 'daily'
-      ? tr(`التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}`, `Daily Report — ${formatMonthArabic(selectedMonth, lang)}`)
+      ? tr(
+          `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}${dayRangeSuffix}`,
+          `Daily Report — ${formatMonthArabic(selectedMonth, lang)}${dayRangeSuffix}`,
+        )
       : tab === 'monthly'
         ? tr(`التقرير الشهري لسنة ${selectedYear}`, `Monthly Report — ${selectedYear}`)
         : tr('التقرير السنوي الشامل', 'Annual Summary Report');
@@ -626,17 +671,50 @@ export function ReportsView({
 
           <div className="flex flex-wrap items-center gap-2">
             {tab === 'daily' && (
-              <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-              >
-                {availableMonths.map((m) => (
-                  <option key={m} value={m}>
-                    {formatMonthArabic(m, lang)}
-                  </option>
-                ))}
-              </select>
+              <>
+                <select
+                  aria-label={tr('اختيار الشهر', 'Select month')}
+                  value={selectedMonth}
+                  onChange={(e) => {
+                    setSelectedMonth(e.target.value);
+                    setFromDay('');
+                    setToDay('');
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                >
+                  {availableMonths.map((m) => (
+                    <option key={m} value={m}>
+                      {formatMonthArabic(m, lang)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={tr('من يوم', 'From day')}
+                  value={fromDay}
+                  onChange={(e) => setFromDay(e.target.value)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                >
+                  <option value="">{tr('من يوم: الكل', 'From day: All')}</option>
+                  {dayOptions.map((d) => (
+                    <option key={d} value={String(d)}>
+                      {tr(`من يوم ${d}`, `From day ${d}`)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label={tr('إلى يوم', 'To day')}
+                  value={toDay}
+                  onChange={(e) => setToDay(e.target.value)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                >
+                  <option value="">{tr('إلى يوم: الكل', 'To day: All')}</option>
+                  {dayOptions.map((d) => (
+                    <option key={d} value={String(d)}>
+                      {tr(`إلى يوم ${d}`, `To day ${d}`)}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
             {tab === 'monthly' && (
               <select
@@ -665,57 +743,22 @@ export function ReportsView({
                 ))}
               </select>
             )}
-          </div>
-        </div>
-
-        {/* Print Options Checkboxes */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {tr('الوجبات للطباعة:', 'Meals to print:')}
-            </span>
-            {mealCheckboxItems.map((item) => {
-              const checked = selectedMeals.includes(item.key);
-              return (
-                <label
-                  key={item.key}
-                  className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleMeal(item.key)}
-                    className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
-                  />
-                  <span>{item.label}</span>
-                </label>
-              );
-            })}
-          </div>
-
-          <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
-
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {tr('نوع الوجبة:', 'Meal type:')}
-            </span>
-            {typeCheckboxItems.map((item) => {
-              const checked = selectedMealTypes.includes(item.key);
-              return (
-                <label
-                  key={item.key}
-                  className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleMealType(item.key)}
-                    className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
-                  />
-                  <span>{item.label}</span>
-                </label>
-              );
-            })}
+            <MultiSelectDropdown
+              label={tr('الوجبات للطباعة', 'Meals to print')}
+              options={mealCheckboxItems.map((i) => ({ value: i.key, label: i.label }))}
+              selected={selectedMeals}
+              allLabel={tr('الكل', 'All')}
+              onToggle={toggleMeal}
+              onSelectAll={() => setSelectedMeals([...ALL_MEAL_SLOTS])}
+            />
+            <MultiSelectDropdown
+              label={tr('نوع الوجبة', 'Meal type')}
+              options={typeCheckboxItems.map((i) => ({ value: i.key, label: i.label }))}
+              selected={selectedMealTypes}
+              allLabel={tr('الكل', 'All')}
+              onToggle={toggleMealType}
+              onSelectAll={() => setSelectedMealTypes([...ALL_MEAL_TYPES])}
+            />
           </div>
         </div>
       </div>

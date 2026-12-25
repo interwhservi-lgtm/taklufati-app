@@ -46,6 +46,7 @@ import {
   type PrintReportInput,
 } from '../lib/printReport.ts';
 import { PrintableReportSheet } from './PrintableReportSheet.tsx';
+import { MultiSelectDropdown } from './MultiSelectDropdown.tsx';
 import { splitUpdateNotes } from './AppUpdateBanner.tsx';
 
 interface AdminViewProps {
@@ -88,6 +89,8 @@ export function AdminView({
   const [userFilter, setUserFilter] = useState<string>('all');
   const [reportTab, setReportTab] = useState<'daily' | 'monthly' | 'annual'>('daily');
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [fromDay, setFromDay] = useState<string>('');
+  const [toDay, setToDay] = useState<string>('');
   const [selectedYear, setSelectedYear] = useState(() => new Date().toISOString().slice(0, 4));
   const [selectedMeals, setSelectedMeals] = useState<MealSlotKey[]>(['breakfast', 'lunch', 'dinner']);
   const [selectedMealTypes, setSelectedMealTypes] = useState<MealTypeKey[]>(['cooked', 'reserved', 'served']);
@@ -149,10 +152,35 @@ export function AdminView({
   }, [reports, userFilter]);
 
   const availableMonths = useMemo(() => {
-    const s = new Set<string>([new Date().toISOString().slice(0, 7)]);
+    const s = new Set<string>();
+    const currentYear = new Date().toISOString().slice(0, 4);
+    for (let m = 1; m <= 12; m += 1) {
+      s.add(`${currentYear}-${String(m).padStart(2, '0')}`);
+    }
+    s.add(new Date().toISOString().slice(0, 7));
     userScopedReports.forEach((r) => s.add(r.date.slice(0, 7)));
     return Array.from(s).sort().reverse();
   }, [userScopedReports]);
+
+  const daysInSelectedMonth = useMemo(() => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    if (!y || !m) return 31;
+    return new Date(y, m, 0).getDate();
+  }, [selectedMonth]);
+
+  const dayOptions = useMemo(
+    () => Array.from({ length: daysInSelectedMonth }, (_, i) => i + 1),
+    [daysInSelectedMonth],
+  );
+
+  const normalizedDayRange = useMemo(() => {
+    if (!fromDay && !toDay) return null;
+    const rawFrom = fromDay ? Number(fromDay) : 1;
+    const rawTo = toDay ? Number(toDay) : daysInSelectedMonth;
+    const start = Math.max(1, Math.min(rawFrom, rawTo));
+    const end = Math.min(daysInSelectedMonth, Math.max(rawFrom, rawTo));
+    return { start, end };
+  }, [fromDay, toDay, daysInSelectedMonth]);
 
   const availableYears = useMemo(() => {
     const s = new Set<string>([new Date().toISOString().slice(0, 4)]);
@@ -162,13 +190,18 @@ export function AdminView({
 
   const filteredReports = useMemo(() => {
     if (reportTab === 'daily') {
-      return userScopedReports.filter((r) => r.date.startsWith(selectedMonth));
+      return userScopedReports.filter((r) => {
+        if (!r.date.startsWith(selectedMonth)) return false;
+        if (!normalizedDayRange) return true;
+        const dayNum = Number(r.date.slice(8, 10));
+        return dayNum >= normalizedDayRange.start && dayNum <= normalizedDayRange.end;
+      });
     }
     if (reportTab === 'monthly') {
       return userScopedReports.filter((r) => r.date.startsWith(selectedYear));
     }
     return userScopedReports;
-  }, [userScopedReports, reportTab, selectedMonth, selectedYear]);
+  }, [userScopedReports, reportTab, selectedMonth, normalizedDayRange, selectedYear]);
 
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
@@ -232,11 +265,20 @@ export function AdminView({
       ? users.find((u) => u.id === userFilter)?.fullName ?? tr('مستخدم', 'User')
       : tr('جميع المستخدمين والوحدات', 'All users and units');
 
+  const adminDayRangeSuffix = normalizedDayRange
+    ? normalizedDayRange.start === normalizedDayRange.end
+      ? tr(` (يوم ${normalizedDayRange.start})`, ` (Day ${normalizedDayRange.start})`)
+      : tr(
+          ` (من ${normalizedDayRange.start} إلى ${normalizedDayRange.end})`,
+          ` (${normalizedDayRange.start} to ${normalizedDayRange.end})`,
+        )
+    : '';
+
   const adminPeriodTitle =
     reportTab === 'daily'
       ? tr(
-          `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}`,
-          `Daily Report — ${formatMonthArabic(selectedMonth, lang)}`,
+          `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}${adminDayRangeSuffix}`,
+          `Daily Report — ${formatMonthArabic(selectedMonth, lang)}${adminDayRangeSuffix}`,
         )
       : reportTab === 'monthly'
         ? tr(`التقرير الشهري لسنة ${selectedYear}`, `Monthly Report — ${selectedYear}`)
@@ -1124,17 +1166,50 @@ export function AdminView({
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {reportTab === 'daily' && (
-                  <select
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-                  >
-                    {availableMonths.map((m) => (
-                      <option key={m} value={m}>
-                        {formatMonthArabic(m, lang)}
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <select
+                      aria-label={tr('اختيار الشهر', 'Select month')}
+                      value={selectedMonth}
+                      onChange={(e) => {
+                        setSelectedMonth(e.target.value);
+                        setFromDay('');
+                        setToDay('');
+                      }}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                    >
+                      {availableMonths.map((m) => (
+                        <option key={m} value={m}>
+                          {formatMonthArabic(m, lang)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={tr('من يوم', 'From day')}
+                      value={fromDay}
+                      onChange={(e) => setFromDay(e.target.value)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                    >
+                      <option value="">{tr('من يوم: الكل', 'From day: All')}</option>
+                      {dayOptions.map((d) => (
+                        <option key={d} value={String(d)}>
+                          {tr(`من يوم ${d}`, `From day ${d}`)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={tr('إلى يوم', 'To day')}
+                      value={toDay}
+                      onChange={(e) => setToDay(e.target.value)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                    >
+                      <option value="">{tr('إلى يوم: الكل', 'To day: All')}</option>
+                      {dayOptions.map((d) => (
+                        <option key={d} value={String(d)}>
+                          {tr(`إلى يوم ${d}`, `To day ${d}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
                 )}
                 {reportTab === 'monthly' && (
                   <select
@@ -1161,6 +1236,30 @@ export function AdminView({
                     </option>
                   ))}
                 </select>
+                <MultiSelectDropdown
+                  label={tr('الوجبات للطباعة', 'Meals to print')}
+                  options={[
+                    { value: 'breakfast', label: tr('فطور الصباح', 'Breakfast') },
+                    { value: 'lunch', label: tr('وجبة الغداء', 'Lunch') },
+                    { value: 'dinner', label: tr('وجبة العشاء', 'Dinner') },
+                  ]}
+                  selected={selectedMeals}
+                  allLabel={tr('الكل', 'All')}
+                  onToggle={toggleMeal}
+                  onSelectAll={() => setSelectedMeals([...allMealSlots])}
+                />
+                <MultiSelectDropdown
+                  label={tr('نوع الوجبة', 'Meal type')}
+                  options={[
+                    { value: 'cooked', label: tr('مطهية', 'Cooked') },
+                    { value: 'reserved', label: tr('محجوزة', 'Reserved') },
+                    { value: 'served', label: tr('مقدمة', 'Served') },
+                  ]}
+                  selected={selectedMealTypes}
+                  allLabel={tr('الكل', 'All')}
+                  onToggle={toggleMealType}
+                  onSelectAll={() => setSelectedMealTypes([...allMealTypes])}
+                />
                 <button
                   type="button"
                   onClick={handleAdminExportCsv}
@@ -1185,63 +1284,6 @@ export function AdminView({
                   <Printer className="h-4 w-4" />
                   <span>{tr('طباعة التقارير', 'Print Reports')}</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Print Options Checkboxes */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-bold text-slate-700 dark:text-slate-200">
-                  {tr('الوجبات للطباعة:', 'Meals to print:')}
-                </span>
-                {(
-                  [
-                    ['breakfast', tr('فطور الصباح', 'Breakfast')],
-                    ['lunch', tr('وجبة الغداء', 'Lunch')],
-                    ['dinner', tr('وجبة العشاء', 'Dinner')],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label
-                    key={key}
-                    className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedMeals.includes(key)}
-                      onChange={() => toggleMeal(key)}
-                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-
-              <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
-
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-bold text-slate-700 dark:text-slate-200">
-                  {tr('نوع الوجبة:', 'Meal type:')}
-                </span>
-                {(
-                  [
-                    ['cooked', tr('مطهية', 'Cooked')],
-                    ['reserved', tr('محجوزة', 'Reserved')],
-                    ['served', tr('مقدمة', 'Served')],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label
-                    key={key}
-                    className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedMealTypes.includes(key)}
-                      onChange={() => toggleMealType(key)}
-                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
-                    />
-                    <span>{label}</span>
-                  </label>
-                ))}
               </div>
             </div>
           </div>
