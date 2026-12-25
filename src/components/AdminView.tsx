@@ -34,6 +34,7 @@ import {
   buildPrintableReportHtml,
   downloadPrintableHtml,
   printReportDocument,
+  type PrintMealSection,
   type PrintReportInput,
 } from '../lib/printReport.ts';
 import { PrintableReportSheet } from './PrintableReportSheet.tsx';
@@ -182,11 +183,90 @@ export function AdminView({
       `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), displayCurrency)}`,
       `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), displayCurrency)}`,
     ];
+    const makeFormula = (amt: number, count: number) =>
+      count > 0 && amt > 0 ? `${round2(amt)} ÷ ${count}` : '';
+
+    const buildAdminMealSection = (
+      key: 'breakfast' | 'lunch' | 'dinner',
+      title: string,
+      gAmt: number,
+      gCooked: number,
+      gServed: number,
+      gStudents: number,
+    ): PrintMealSection => ({
+      key,
+      title,
+      totalAmountLabel: formatMoney(gAmt, displayCurrency),
+      rows: filteredReports.map((r) => {
+        const m = r[key];
+        return {
+          label: formatDateArabic(r.date, lang),
+          subLabel: `${r.ownerName} — ${r.unitName}`,
+          notes: r.notes,
+          ingredients: m.ingredients,
+          amount: formatMoney(m.amount, displayCurrency),
+          cookedMeals: String(m.cookedMeals),
+          servedMeals: String(m.servedMeals),
+          studentCount: String(m.studentCount),
+          costPerCooked: formatMoney(m.costPerCooked, displayCurrency),
+          cookedFormula: makeFormula(m.amount, m.cookedMeals),
+          costPerServed: formatMoney(m.costPerServed, displayCurrency),
+          servedFormula: makeFormula(m.amount, m.servedMeals),
+          costPerStudent: formatMoney(m.costPerStudent, displayCurrency),
+          studentFormula: makeFormula(m.amount, m.studentCount),
+        };
+      }),
+      grandRow:
+        filteredReports.length > 0
+          ? {
+              label: tr('المجموع العام', 'Grand Total'),
+              ingredients: '',
+              amount: formatMoney(gAmt, displayCurrency),
+              cookedMeals: String(gCooked),
+              servedMeals: String(gServed),
+              studentCount: String(gStudents),
+              costPerCooked: formatMoney(avg(gAmt, gCooked), displayCurrency),
+              cookedFormula: makeFormula(gAmt, gCooked),
+              costPerServed: formatMoney(avg(gAmt, gServed), displayCurrency),
+              servedFormula: makeFormula(gAmt, gServed),
+              costPerStudent: formatMoney(avg(gAmt, gStudents), displayCurrency),
+              studentFormula: makeFormula(gAmt, gStudents),
+            }
+          : null,
+    });
+
     return {
       lang,
       appTitle: appTitle || settings.appTitle,
       periodTitle: tr('تقرير المدير الشامل لجميع الوجبات', 'Admin All-Users Meal Cost Report'),
       ownerLabel: adminOwnerLabel,
+      showIngredients: true,
+      mealSections: [
+        buildAdminMealSection(
+          'breakfast',
+          tr('جدول فطور الصباح', 'Breakfast Table'),
+          adminTotals.bfAmt,
+          adminTotals.bfCooked,
+          adminTotals.bfServed,
+          adminTotals.bfStudents,
+        ),
+        buildAdminMealSection(
+          'lunch',
+          tr('جدول وجبة الغداء', 'Lunch Table'),
+          adminTotals.luAmt,
+          adminTotals.luCooked,
+          adminTotals.luServed,
+          adminTotals.luStudents,
+        ),
+        buildAdminMealSection(
+          'dinner',
+          tr('جدول وجبة العشاء', 'Dinner Table'),
+          adminTotals.dnAmt,
+          adminTotals.dnCooked,
+          adminTotals.dnServed,
+          adminTotals.dnStudents,
+        ),
+      ],
       summaryCards: [
         {
           label: tr('فطور الصباح', 'Breakfast'),
@@ -240,8 +320,6 @@ export function AdminView({
         dinnerSub: `${r.dinner.servedMeals}/${r.dinner.cookedMeals} · ${r.dinner.studentCount} ${tr('طالب', 'st.')}`,
         dinnerCosts: costsLines(r.dinner),
         dinnerIngredients: r.dinner.ingredients,
-        cookedServed: `${r.totalCooked} / ${r.totalServed}`,
-        students: String(r.totalStudents),
         totalAmount: formatMoney(r.totalAmount, displayCurrency),
         avgCookedCost: formatMoney(r.avgCostPerCooked, displayCurrency),
         avgServedCost: formatMoney(r.avgCostPerServed, displayCurrency),
@@ -261,8 +339,6 @@ export function AdminView({
               dinnerText: formatMoney(adminTotals.dnAmt, displayCurrency),
               dinnerSub: '',
               dinnerCosts: aggCostsLines(adminTotals.dnAmt, adminTotals.dnCooked, adminTotals.dnServed, adminTotals.dnStudents),
-              cookedServed: `${adminTotals.totalCooked} / ${adminTotals.totalServed}`,
-              students: String(adminTotals.totalStudents),
               totalAmount: formatMoney(adminTotals.totalAmount, displayCurrency),
               avgCookedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency),
               avgServedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency),

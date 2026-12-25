@@ -1,5 +1,9 @@
 import { BrandLogo } from './BrandLogo.tsx';
-import type { PrintReportInput, PrintReportRow } from '../lib/printReport.ts';
+import type {
+  PrintMealSection,
+  PrintReportInput,
+  PrintReportRow,
+} from '../lib/printReport.ts';
 import type { Language } from '../lib/i18n.tsx';
 
 interface PrintableReportSheetProps {
@@ -14,6 +18,7 @@ function MealCell({
   costs,
   ingredients,
   ingredientsLabel,
+  showIngredients,
   alignClass,
 }: {
   amountText: string;
@@ -21,6 +26,7 @@ function MealCell({
   costs?: string[];
   ingredients?: string;
   ingredientsLabel: string;
+  showIngredients: boolean;
   alignClass: string;
 }) {
   return (
@@ -33,7 +39,7 @@ function MealCell({
           </div>
         ))}
       {subText && <div className="text-[9px] text-slate-500">{subText}</div>}
-      {ingredients && (
+      {showIngredients && ingredients && (
         <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[9px] text-slate-700 whitespace-normal break-words">
           <strong className="text-slate-900">{ingredientsLabel}:</strong> {ingredients}
         </div>
@@ -64,6 +70,220 @@ function AvgCostsCell({ row, isEn }: { row: PrintReportRow; isEn: boolean }) {
   );
 }
 
+function CostFormulaCell({
+  cost,
+  formula,
+  highlight,
+  alignClass,
+}: {
+  cost: string;
+  formula?: string;
+  highlight?: boolean;
+  alignClass: string;
+}) {
+  return (
+    <div className={alignClass}>
+      <div className={`font-num font-bold ${highlight ? 'text-teal-700' : 'text-slate-900'}`}>
+        {cost}
+      </div>
+      {formula && (
+        <div className="font-num text-[8.5px] text-slate-500 mt-0.5">{formula}</div>
+      )}
+    </div>
+  );
+}
+
+function SeparateMealTables({
+  sections,
+  data,
+  isEn,
+  alignClass,
+}: {
+  sections: PrintMealSection[];
+  data: PrintReportInput;
+  isEn: boolean;
+  alignClass: string;
+}) {
+  const notesLabel = isEn ? 'Note' : 'ملاحظة';
+
+  return (
+    <div className="space-y-5 print:space-y-0">
+      {sections.map((sec, idx) => (
+        <section
+          key={sec.key}
+          className={idx > 0 ? 'print:break-before-page' : ''}
+        >
+          <div className="flex items-center justify-between gap-3 bg-teal-50 border border-teal-200 border-b-2 border-b-teal-700 rounded-t-lg px-3 py-2 print:break-after-avoid">
+            <div>
+              <h3 className="font-display text-sm font-extrabold text-teal-700 leading-tight">
+                {sec.title}
+              </h3>
+              <p className="text-[9.5px] text-slate-600 mt-0.5">
+                {data.appTitle} · {data.periodTitle} · {data.ownerLabel}
+              </p>
+            </div>
+            <div className="text-xs text-slate-800 shrink-0">
+              <span>{isEn ? 'Meal Total:' : 'إجمالي الوجبة:'}</span>{' '}
+              <strong className="font-num text-emerald-700">{sec.totalAmountLabel}</strong>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className={`w-full border-collapse table-fixed text-[10px] ${alignClass}`}>
+              <thead className="print:table-header-group">
+                <tr className="bg-slate-100 text-slate-800">
+                  <th className="w-[13%] border border-slate-300 py-1.5 px-2 font-bold">
+                    {isEn ? 'Date' : 'التاريخ'}
+                  </th>
+                  <th className="w-[23%] border border-slate-300 py-1.5 px-2 font-bold">
+                    {isEn ? 'Meal Ingredients' : 'مكونات الوجبة'}
+                  </th>
+                  <th className="w-[10%] border border-slate-300 py-1.5 px-1.5 font-bold">
+                    {isEn ? 'Amount' : 'المبلغ'}
+                  </th>
+                  <th className="w-[6.5%] border border-slate-300 py-1.5 px-1 font-bold">
+                    {isEn ? 'Cooked' : 'المطهية'}
+                  </th>
+                  <th className="w-[6.5%] border border-slate-300 py-1.5 px-1 font-bold">
+                    {isEn ? 'Served' : 'المقدمة'}
+                  </th>
+                  <th className="w-[6.5%] border border-slate-300 py-1.5 px-1 font-bold">
+                    {isEn ? 'Students' : 'الطلبة'}
+                  </th>
+                  <th className="w-[11.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
+                    {isEn ? 'Cost / Cooked' : 'تكلفة المطهية'}
+                  </th>
+                  <th className="w-[11.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
+                    {isEn ? 'Cost / Served' : 'تكلفة المقدمة'}
+                  </th>
+                  <th className="w-[11.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
+                    {isEn ? 'Cost / Student' : 'تكلفة الطالب'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {sec.rows.length > 0 ? (
+                  sec.rows.map((r, i) => (
+                    <tr
+                      key={`${sec.key}-${r.label}-${i}`}
+                      className="bg-white align-top print-break-inside-avoid"
+                    >
+                      <td className="border border-slate-300 py-1.5 px-2 break-words">
+                        <div className="font-bold text-slate-900">{r.label}</div>
+                        {r.subLabel && (
+                          <div className="text-[9px] text-slate-500 mt-0.5">{r.subLabel}</div>
+                        )}
+                        {r.notes && (
+                          <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[8.5px] text-slate-700 break-words">
+                            <strong className="text-slate-900">{notesLabel}:</strong> {r.notes}
+                          </div>
+                        )}
+                      </td>
+                      <td className="border border-slate-300 py-1.5 px-2 text-[9.5px] text-slate-700 whitespace-normal break-words leading-relaxed">
+                        {r.ingredients || '—'}
+                      </td>
+                      <td className={`border border-slate-300 py-1.5 px-1.5 font-num font-bold text-emerald-700 align-middle ${alignClass}`}>
+                        {r.amount}
+                      </td>
+                      <td className={`border border-slate-300 py-1.5 px-1 font-num align-middle ${alignClass}`}>
+                        {r.cookedMeals}
+                      </td>
+                      <td className={`border border-slate-300 py-1.5 px-1 font-num align-middle ${alignClass}`}>
+                        {r.servedMeals}
+                      </td>
+                      <td className={`border border-slate-300 py-1.5 px-1 font-num align-middle ${alignClass}`}>
+                        {r.studentCount}
+                      </td>
+                      <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
+                        <CostFormulaCell
+                          cost={r.costPerCooked}
+                          formula={r.cookedFormula}
+                          alignClass={alignClass}
+                        />
+                      </td>
+                      <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
+                        <CostFormulaCell
+                          cost={r.costPerServed}
+                          formula={r.servedFormula}
+                          alignClass={alignClass}
+                        />
+                      </td>
+                      <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
+                        <CostFormulaCell
+                          cost={r.costPerStudent}
+                          formula={r.studentFormula}
+                          highlight
+                          alignClass={alignClass}
+                        />
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="border border-slate-300 py-5 text-center text-slate-500"
+                    >
+                      {isEn
+                        ? 'No data recorded for this meal.'
+                        : 'لا توجد بيانات مسجلة لهذه الوجبة.'}
+                    </td>
+                  </tr>
+                )}
+
+                {sec.grandRow && (
+                  <tr className="bg-teal-50 font-extrabold border-t-2 border-teal-700 print-break-inside-avoid">
+                    <td className="border border-slate-300 py-2 px-2 text-slate-900 align-middle">
+                      {sec.grandRow.label}
+                    </td>
+                    <td className="border border-slate-300 py-2 px-2 text-slate-400 align-middle">
+                      —
+                    </td>
+                    <td className={`border border-slate-300 py-2 px-1.5 font-num text-emerald-700 align-middle ${alignClass}`}>
+                      {sec.grandRow.amount}
+                    </td>
+                    <td className={`border border-slate-300 py-2 px-1 font-num align-middle ${alignClass}`}>
+                      {sec.grandRow.cookedMeals}
+                    </td>
+                    <td className={`border border-slate-300 py-2 px-1 font-num align-middle ${alignClass}`}>
+                      {sec.grandRow.servedMeals}
+                    </td>
+                    <td className={`border border-slate-300 py-2 px-1 font-num align-middle ${alignClass}`}>
+                      {sec.grandRow.studentCount}
+                    </td>
+                    <td className="border border-slate-300 py-2 px-1.5 align-middle">
+                      <CostFormulaCell
+                        cost={sec.grandRow.costPerCooked}
+                        formula={sec.grandRow.cookedFormula}
+                        alignClass={alignClass}
+                      />
+                    </td>
+                    <td className="border border-slate-300 py-2 px-1.5 align-middle">
+                      <CostFormulaCell
+                        cost={sec.grandRow.costPerServed}
+                        formula={sec.grandRow.servedFormula}
+                        alignClass={alignClass}
+                      />
+                    </td>
+                    <td className="border border-slate-300 py-2 px-1.5 align-middle">
+                      <CostFormulaCell
+                        cost={sec.grandRow.costPerStudent}
+                        formula={sec.grandRow.studentFormula}
+                        highlight
+                        alignClass={alignClass}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function PrintableReportSheet({
   data,
   printedAt,
@@ -86,6 +306,8 @@ export function PrintableReportSheet({
   const metaAlignClass = isEn ? 'text-right' : 'text-left';
   const ingredientsLabel = isEn ? 'Ingredients' : 'المكونات';
   const notesLabel = isEn ? 'Note' : 'ملاحظة';
+  const hasSeparateMeals = Boolean(data.mealSections && data.mealSections.length > 0);
+  const showIngredients = Boolean(data.showIngredients);
 
   return (
     <div
@@ -101,9 +323,13 @@ export function PrintableReportSheet({
               {data.appTitle}
             </p>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              {isEn
-                ? 'Official report of cooked, served & per-student meal costs and ingredients'
-                : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب والمكونات'}
+              {hasSeparateMeals
+                ? isEn
+                  ? 'Daily official report — separate table per meal with ingredients and cost breakdown'
+                  : 'تقرير يومي رسمي — جدول مستقل لكل وجبة مع المكونات وتقسيم المبلغ'
+                : isEn
+                  ? 'Official report of cooked, served & per-student meal costs'
+                  : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب الواحد'}
             </p>
           </div>
         </div>
@@ -155,150 +381,147 @@ export function PrintableReportSheet({
         ))}
       </div>
 
-      {/* Table */}
-      <div className="overflow-x-auto">
-        <table className={`w-full border-collapse table-fixed text-[10px] ${alignClass}`}>
-          <thead>
-            <tr className="bg-slate-100 text-slate-800">
-              <th className="w-[12%] border border-slate-300 py-1.5 px-2 font-bold">
-                {isEn ? 'Period' : 'الفترة'}
-              </th>
-              <th className="w-[18%] border border-slate-300 py-1.5 px-2 font-bold">
-                {isEn ? 'Breakfast' : 'فطور الصباح'}
-              </th>
-              <th className="w-[18%] border border-slate-300 py-1.5 px-2 font-bold">
-                {isEn ? 'Lunch' : 'وجبة الغداء'}
-              </th>
-              <th className="w-[18%] border border-slate-300 py-1.5 px-2 font-bold">
-                {isEn ? 'Dinner' : 'وجبة العشاء'}
-              </th>
-              <th className="w-[7.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
-                {isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}
-              </th>
-              <th className="w-[7.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
-                {isEn ? 'Students' : 'عدد الطلبة'}
-              </th>
-              <th className="w-[7.5%] border border-slate-300 py-1.5 px-1.5 font-bold">
-                {isEn ? 'Total Amount' : 'إجمالي المبلغ'}
-              </th>
-              <th className="w-[11.5%] border border-slate-300 py-1.5 px-2 font-bold">
-                {isEn ? 'Avg. Costs' : 'متوسط التكلفة'}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.length > 0 ? (
-              data.rows.map((r, i) => (
-                <tr key={`${r.label}-${i}`} className="bg-white align-top print-break-inside-avoid">
-                  <td className="border border-slate-300 py-1.5 px-2 break-words">
-                    <div className="font-bold text-slate-900">{r.label}</div>
-                    {r.subLabel && <div className="text-[9px] text-slate-500 mt-0.5">{r.subLabel}</div>}
-                    {r.notes && (
-                      <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[9px] text-slate-700 break-words">
-                        <strong className="text-slate-900">{notesLabel}:</strong> {r.notes}
-                      </div>
-                    )}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2">
-                    <MealCell
-                      amountText={r.breakfastText}
-                      subText={r.breakfastSub}
-                      costs={r.breakfastCosts}
-                      ingredients={r.breakfastIngredients}
-                      ingredientsLabel={ingredientsLabel}
-                      alignClass={alignClass}
-                    />
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2">
-                    <MealCell
-                      amountText={r.lunchText}
-                      subText={r.lunchSub}
-                      costs={r.lunchCosts}
-                      ingredients={r.lunchIngredients}
-                      ingredientsLabel={ingredientsLabel}
-                      alignClass={alignClass}
-                    />
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2">
-                    <MealCell
-                      amountText={r.dinnerText}
-                      subText={r.dinnerSub}
-                      costs={r.dinnerCosts}
-                      ingredients={r.dinnerIngredients}
-                      ingredientsLabel={ingredientsLabel}
-                      alignClass={alignClass}
-                    />
-                  </td>
-                  <td className={`border border-slate-300 py-1.5 px-1.5 font-num align-middle ${alignClass}`}>
-                    {r.cookedServed}
-                  </td>
-                  <td className={`border border-slate-300 py-1.5 px-1.5 font-num align-middle ${alignClass}`}>
-                    {r.students}
-                  </td>
-                  <td className={`border border-slate-300 py-1.5 px-1.5 font-num font-bold text-emerald-700 align-middle ${alignClass}`}>
-                    {r.totalAmount}
-                  </td>
-                  <td className="border border-slate-300 py-1.5 px-2 align-middle">
-                    <AvgCostsCell row={r} isEn={isEn} />
+      {/* Table(s) */}
+      {hasSeparateMeals ? (
+        <SeparateMealTables
+          sections={data.mealSections!}
+          data={data}
+          isEn={isEn}
+          alignClass={alignClass}
+        />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className={`w-full border-collapse table-fixed text-[10px] ${alignClass}`}>
+            <thead>
+              <tr className="bg-slate-100 text-slate-800">
+                <th className="w-[14%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Period' : 'الفترة'}
+                </th>
+                <th className="w-[20%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Breakfast' : 'فطور الصباح'}
+                </th>
+                <th className="w-[20%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Lunch' : 'وجبة الغداء'}
+                </th>
+                <th className="w-[20%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Dinner' : 'وجبة العشاء'}
+                </th>
+                <th className="w-[12%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Total Amount' : 'إجمالي المبلغ'}
+                </th>
+                <th className="w-[14%] border border-slate-300 py-1.5 px-2 font-bold">
+                  {isEn ? 'Avg. Costs' : 'متوسط التكلفة'}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.length > 0 ? (
+                data.rows.map((r, i) => (
+                  <tr key={`${r.label}-${i}`} className="bg-white align-top print-break-inside-avoid">
+                    <td className="border border-slate-300 py-1.5 px-2 break-words">
+                      <div className="font-bold text-slate-900">{r.label}</div>
+                      {r.subLabel && <div className="text-[9px] text-slate-500 mt-0.5">{r.subLabel}</div>}
+                      {r.notes && (
+                        <div className="mt-1 pt-1 border-t border-dashed border-slate-300 text-[9px] text-slate-700 break-words">
+                          <strong className="text-slate-900">{notesLabel}:</strong> {r.notes}
+                        </div>
+                      )}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2">
+                      <MealCell
+                        amountText={r.breakfastText}
+                        subText={r.breakfastSub}
+                        costs={r.breakfastCosts}
+                        ingredients={r.breakfastIngredients}
+                        ingredientsLabel={ingredientsLabel}
+                        showIngredients={showIngredients}
+                        alignClass={alignClass}
+                      />
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2">
+                      <MealCell
+                        amountText={r.lunchText}
+                        subText={r.lunchSub}
+                        costs={r.lunchCosts}
+                        ingredients={r.lunchIngredients}
+                        ingredientsLabel={ingredientsLabel}
+                        showIngredients={showIngredients}
+                        alignClass={alignClass}
+                      />
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2">
+                      <MealCell
+                        amountText={r.dinnerText}
+                        subText={r.dinnerSub}
+                        costs={r.dinnerCosts}
+                        ingredients={r.dinnerIngredients}
+                        ingredientsLabel={ingredientsLabel}
+                        showIngredients={showIngredients}
+                        alignClass={alignClass}
+                      />
+                    </td>
+                    <td className={`border border-slate-300 py-1.5 px-2 font-num font-bold text-emerald-700 align-middle ${alignClass}`}>
+                      {r.totalAmount}
+                    </td>
+                    <td className="border border-slate-300 py-1.5 px-2 align-middle">
+                      <AvgCostsCell row={r} isEn={isEn} />
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} className="border border-slate-300 py-6 text-center text-slate-500">
+                    {isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={8} className="border border-slate-300 py-6 text-center text-slate-500">
-                  {isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}
-                </td>
-              </tr>
-            )}
-            {data.grandRow && (
-              <tr className="bg-teal-50 font-extrabold border-t-2 border-teal-700 print-break-inside-avoid">
-                <td className="border border-slate-300 py-2 px-2 text-slate-900 align-middle">
-                  {data.grandRow.label}
-                </td>
-                <td className="border border-slate-300 py-2 px-2">
-                  <MealCell
-                    amountText={data.grandRow.breakfastText}
-                    subText={data.grandRow.breakfastSub}
-                    costs={data.grandRow.breakfastCosts}
-                    ingredientsLabel={ingredientsLabel}
-                    alignClass={alignClass}
-                  />
-                </td>
-                <td className="border border-slate-300 py-2 px-2">
-                  <MealCell
-                    amountText={data.grandRow.lunchText}
-                    subText={data.grandRow.lunchSub}
-                    costs={data.grandRow.lunchCosts}
-                    ingredientsLabel={ingredientsLabel}
-                    alignClass={alignClass}
-                  />
-                </td>
-                <td className="border border-slate-300 py-2 px-2">
-                  <MealCell
-                    amountText={data.grandRow.dinnerText}
-                    subText={data.grandRow.dinnerSub}
-                    costs={data.grandRow.dinnerCosts}
-                    ingredientsLabel={ingredientsLabel}
-                    alignClass={alignClass}
-                  />
-                </td>
-                <td className={`border border-slate-300 py-2 px-1.5 font-num align-middle ${alignClass}`}>
-                  {data.grandRow.cookedServed}
-                </td>
-                <td className={`border border-slate-300 py-2 px-1.5 font-num align-middle ${alignClass}`}>
-                  {data.grandRow.students}
-                </td>
-                <td className={`border border-slate-300 py-2 px-1.5 font-num text-emerald-700 align-middle ${alignClass}`}>
-                  {data.grandRow.totalAmount}
-                </td>
-                <td className="border border-slate-300 py-2 px-2 align-middle">
-                  <AvgCostsCell row={data.grandRow} isEn={isEn} />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              )}
+              {data.grandRow && (
+                <tr className="bg-teal-50 font-extrabold border-t-2 border-teal-700 print-break-inside-avoid">
+                  <td className="border border-slate-300 py-2 px-2 text-slate-900 align-middle">
+                    {data.grandRow.label}
+                  </td>
+                  <td className="border border-slate-300 py-2 px-2">
+                    <MealCell
+                      amountText={data.grandRow.breakfastText}
+                      subText={data.grandRow.breakfastSub}
+                      costs={data.grandRow.breakfastCosts}
+                      ingredientsLabel={ingredientsLabel}
+                      showIngredients={false}
+                      alignClass={alignClass}
+                    />
+                  </td>
+                  <td className="border border-slate-300 py-2 px-2">
+                    <MealCell
+                      amountText={data.grandRow.lunchText}
+                      subText={data.grandRow.lunchSub}
+                      costs={data.grandRow.lunchCosts}
+                      ingredientsLabel={ingredientsLabel}
+                      showIngredients={false}
+                      alignClass={alignClass}
+                    />
+                  </td>
+                  <td className="border border-slate-300 py-2 px-2">
+                    <MealCell
+                      amountText={data.grandRow.dinnerText}
+                      subText={data.grandRow.dinnerSub}
+                      costs={data.grandRow.dinnerCosts}
+                      ingredientsLabel={ingredientsLabel}
+                      showIngredients={false}
+                      alignClass={alignClass}
+                    />
+                  </td>
+                  <td className={`border border-slate-300 py-2 px-2 font-num text-emerald-700 align-middle ${alignClass}`}>
+                    {data.grandRow.totalAmount}
+                  </td>
+                  <td className="border border-slate-300 py-2 px-2 align-middle">
+                    <AvgCostsCell row={data.grandRow} isEn={isEn} />
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* Signatures */}
       <div className="grid grid-cols-2 gap-12 mt-10 text-center text-xs font-bold text-slate-800 print-break-inside-avoid">

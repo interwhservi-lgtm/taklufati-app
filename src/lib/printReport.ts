@@ -22,13 +22,36 @@ export interface PrintReportRow {
   dinnerSub: string;
   dinnerCosts?: string[];
   dinnerIngredients?: string;
-  cookedServed: string;
-  students: string;
   totalAmount: string;
   avgCookedCost?: string;
   avgServedCost?: string;
   avgCost: string;
   notes?: string;
+}
+
+export interface PrintMealTableRow {
+  label: string;
+  subLabel?: string;
+  notes?: string;
+  ingredients: string;
+  amount: string;
+  cookedMeals: string;
+  servedMeals: string;
+  studentCount: string;
+  costPerCooked: string;
+  cookedFormula?: string;
+  costPerServed: string;
+  servedFormula?: string;
+  costPerStudent: string;
+  studentFormula?: string;
+}
+
+export interface PrintMealSection {
+  key: 'breakfast' | 'lunch' | 'dinner';
+  title: string;
+  totalAmountLabel: string;
+  rows: PrintMealTableRow[];
+  grandRow: PrintMealTableRow | null;
 }
 
 export interface PrintReportInput {
@@ -37,6 +60,10 @@ export interface PrintReportInput {
   periodTitle: string;
   ownerLabel: string;
   summaryCards: Array<{ label: string; value: string; sub: string; extraLines?: string[] }>;
+  /** Daily & Admin reports: each meal prints in its own separate table with ingredients & division formulas */
+  mealSections?: PrintMealSection[];
+  /** Combined summary table (Monthly / Annual): controls whether ingredients appear */
+  showIngredients?: boolean;
   rows: PrintReportRow[];
   grandRow: PrintReportRow | null;
 }
@@ -59,31 +86,176 @@ function renderMealCell(
   costs: string[] | undefined,
   ingredients: string | undefined,
   ingredientsLabel: string,
+  showIngredients: boolean,
 ): string {
   const costsHtml =
     costs && costs.length > 0
       ? costs.map((line) => `<div class="cost-line">${escapeHtml(line)}</div>`).join('')
       : '';
   const subHtml = subText ? `<div class="sub">${escapeHtml(subText)}</div>` : '';
-  const ingHtml = ingredients
-    ? `<div class="ingredients"><strong>${escapeHtml(ingredientsLabel)}:</strong> ${escapeHtml(ingredients)}</div>`
-    : '';
+  const ingHtml =
+    showIngredients && ingredients
+      ? `<div class="ingredients"><strong>${escapeHtml(ingredientsLabel)}:</strong> ${escapeHtml(ingredients)}</div>`
+      : '';
   return `<div class="num bold">${escapeHtml(amountText)}</div>${costsHtml}${subHtml}${ingHtml}`;
 }
 
-function renderAvgCostsCell(
-  row: PrintReportRow,
-  isEn: boolean,
-): string {
+function renderAvgCostsCell(row: PrintReportRow, isEn: boolean): string {
   const lines: string[] = [];
   if (row.avgCookedCost) {
-    lines.push(`<div class="cost-line"><strong>${isEn ? 'Cooked:' : 'مطهية:'}</strong> <span class="num">${escapeHtml(row.avgCookedCost)}</span></div>`);
+    lines.push(
+      `<div class="cost-line"><strong>${isEn ? 'Cooked:' : 'مطهية:'}</strong> <span class="num">${escapeHtml(row.avgCookedCost)}</span></div>`,
+    );
   }
   if (row.avgServedCost) {
-    lines.push(`<div class="cost-line"><strong>${isEn ? 'Served:' : 'مقدمة:'}</strong> <span class="num">${escapeHtml(row.avgServedCost)}</span></div>`);
+    lines.push(
+      `<div class="cost-line"><strong>${isEn ? 'Served:' : 'مقدمة:'}</strong> <span class="num">${escapeHtml(row.avgServedCost)}</span></div>`,
+    );
   }
-  lines.push(`<div class="cost-line teal bold">${isEn ? 'Student:' : 'طالب:'} <span class="num">${escapeHtml(row.avgCost)}</span></div>`);
+  lines.push(
+    `<div class="cost-line teal bold">${isEn ? 'Student:' : 'طالب:'} <span class="num">${escapeHtml(row.avgCost)}</span></div>`,
+  );
   return lines.join('');
+}
+
+function renderCostWithFormula(cost: string, formula: string | undefined, highlight = false): string {
+  return `<div class="num ${highlight ? 'bold teal' : 'bold'}">${escapeHtml(cost)}</div>${
+    formula ? `<div class="formula num">${escapeHtml(formula)}</div>` : ''
+  }`;
+}
+
+function renderSeparateMealSectionsHtml(
+  sections: PrintMealSection[],
+  input: PrintReportInput,
+  isEn: boolean,
+): string {
+  const notesLabel = isEn ? 'Note' : 'ملاحظة';
+  const emptyMsg = isEn ? 'No data recorded for this meal.' : 'لا توجد بيانات مسجلة لهذه الوجبة.';
+
+  return sections
+    .map((sec, idx) => {
+      const bodyRows = sec.rows
+        .map(
+          (r) => `
+          <tr>
+            <td class="m-date">
+              <div class="bold">${escapeHtml(r.label)}</div>
+              ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
+              ${r.notes ? `<div class="note-line"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
+            </td>
+            <td class="m-ing">${escapeHtml(r.ingredients || '—')}</td>
+            <td class="m-amt num bold emerald">${escapeHtml(r.amount)}</td>
+            <td class="m-cnt num">${escapeHtml(r.cookedMeals)}</td>
+            <td class="m-cnt num">${escapeHtml(r.servedMeals)}</td>
+            <td class="m-cnt num">${escapeHtml(r.studentCount)}</td>
+            <td class="m-cost">${renderCostWithFormula(r.costPerCooked, r.cookedFormula)}</td>
+            <td class="m-cost">${renderCostWithFormula(r.costPerServed, r.servedFormula)}</td>
+            <td class="m-cost">${renderCostWithFormula(r.costPerStudent, r.studentFormula, true)}</td>
+          </tr>`,
+        )
+        .join('');
+
+      const grandHtml = sec.grandRow
+        ? `<tr class="grand">
+            <td class="m-date">${escapeHtml(sec.grandRow.label)}</td>
+            <td class="m-ing">—</td>
+            <td class="m-amt num emerald">${escapeHtml(sec.grandRow.amount)}</td>
+            <td class="m-cnt num">${escapeHtml(sec.grandRow.cookedMeals)}</td>
+            <td class="m-cnt num">${escapeHtml(sec.grandRow.servedMeals)}</td>
+            <td class="m-cnt num">${escapeHtml(sec.grandRow.studentCount)}</td>
+            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerCooked, sec.grandRow.cookedFormula)}</td>
+            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerServed, sec.grandRow.servedFormula)}</td>
+            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerStudent, sec.grandRow.studentFormula, true)}</td>
+          </tr>`
+        : '';
+
+      return `
+      <section class="meal-section ${idx > 0 ? 'meal-page-break' : ''}">
+        <div class="meal-section-header">
+          <div>
+            <div class="meal-section-title">${escapeHtml(sec.title)}</div>
+            <div class="meal-section-meta">${escapeHtml(input.appTitle)} · ${escapeHtml(input.periodTitle)} · ${escapeHtml(input.ownerLabel)}</div>
+          </div>
+          <div class="meal-section-total">
+            <span>${isEn ? 'Meal Total:' : 'إجمالي الوجبة:'}</span>
+            <strong class="num">${escapeHtml(sec.totalAmountLabel)}</strong>
+          </div>
+        </div>
+        <table class="meal-table">
+          <thead>
+            <tr>
+              <th class="m-date">${isEn ? 'Date' : 'التاريخ'}</th>
+              <th class="m-ing">${isEn ? 'Meal Ingredients' : 'مكونات الوجبة'}</th>
+              <th class="m-amt">${isEn ? 'Amount' : 'المبلغ'}</th>
+              <th class="m-cnt">${isEn ? 'Cooked' : 'المطهية'}</th>
+              <th class="m-cnt">${isEn ? 'Served' : 'المقدمة'}</th>
+              <th class="m-cnt">${isEn ? 'Students' : 'الطلبة'}</th>
+              <th class="m-cost">${isEn ? 'Cost / Cooked' : 'تكلفة المطهية'}</th>
+              <th class="m-cost">${isEn ? 'Cost / Served' : 'تكلفة المقدمة'}</th>
+              <th class="m-cost">${isEn ? 'Cost / Student' : 'تكلفة الطالب'}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${bodyRows || `<tr><td colspan="9" style="text-align:center;padding:18px;color:#64748B;">${emptyMsg}</td></tr>`}
+            ${grandHtml}
+          </tbody>
+        </table>
+      </section>`;
+    })
+    .join('');
+}
+
+function renderCombinedTableHtml(input: PrintReportInput, isEn: boolean): string {
+  const showIngredients = Boolean(input.showIngredients);
+  const ingredientsLabel = isEn ? 'Ingredients' : 'المكونات';
+  const notesLabel = isEn ? 'Note' : 'ملاحظة';
+
+  const bodyRows = input.rows
+    .map(
+      (r) => `
+      <tr>
+        <td class="period-col">
+          <div class="bold">${escapeHtml(r.label)}</div>
+          ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
+          ${r.notes ? `<div class="ingredients"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
+        </td>
+        <td class="meal-col">${renderMealCell(r.breakfastText, r.breakfastSub, r.breakfastCosts, r.breakfastIngredients, ingredientsLabel, showIngredients)}</td>
+        <td class="meal-col">${renderMealCell(r.lunchText, r.lunchSub, r.lunchCosts, r.lunchIngredients, ingredientsLabel, showIngredients)}</td>
+        <td class="meal-col">${renderMealCell(r.dinnerText, r.dinnerSub, r.dinnerCosts, r.dinnerIngredients, ingredientsLabel, showIngredients)}</td>
+        <td class="num bold emerald total-col">${escapeHtml(r.totalAmount)}</td>
+        <td class="avg-col">${renderAvgCostsCell(r, isEn)}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const grandHtml = input.grandRow
+    ? `<tr class="grand">
+        <td>${escapeHtml(input.grandRow.label)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.breakfastText, input.grandRow.breakfastSub, input.grandRow.breakfastCosts, undefined, ingredientsLabel, false)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.lunchText, input.grandRow.lunchSub, input.grandRow.lunchCosts, undefined, ingredientsLabel, false)}</td>
+        <td class="meal-col">${renderMealCell(input.grandRow.dinnerText, input.grandRow.dinnerSub, input.grandRow.dinnerCosts, undefined, ingredientsLabel, false)}</td>
+        <td class="num emerald total-col">${escapeHtml(input.grandRow.totalAmount)}</td>
+        <td class="avg-col">${renderAvgCostsCell(input.grandRow, isEn)}</td>
+      </tr>`
+    : '';
+
+  return `
+  <table>
+    <thead>
+      <tr>
+        <th class="period-col">${isEn ? 'Period' : 'الفترة'}</th>
+        <th class="meal-col">${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
+        <th class="meal-col">${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
+        <th class="meal-col">${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
+        <th class="total-col">${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
+        <th class="avg-col">${isEn ? 'Avg. Costs' : 'متوسط التكلفة'}</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${bodyRows || `<tr><td colspan="6" style="text-align:center;padding:20px;color:#64748B;">${isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}</td></tr>`}
+      ${grandHtml}
+    </tbody>
+  </table>`;
 }
 
 export function buildPrintableReportHtml(input: PrintReportInput): string {
@@ -91,8 +263,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   const dir = isEn ? 'ltr' : 'rtl';
   const align = isEn ? 'left' : 'right';
   const oppositeAlign = isEn ? 'right' : 'left';
-  const ingredientsLabel = isEn ? 'Ingredients' : 'المكونات';
-  const notesLabel = isEn ? 'Note' : 'ملاحظة';
+  const hasSeparateMeals = Boolean(input.mealSections && input.mealSections.length > 0);
 
   const now = new Date();
   const printDate = now.toLocaleDateString(isEn ? 'en-US' : 'ar-DZ', {
@@ -123,38 +294,17 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     })
     .join('');
 
-  const bodyRows = input.rows
-    .map(
-      (r) => `
-      <tr>
-        <td class="period-col">
-          <div class="bold">${escapeHtml(r.label)}</div>
-          ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
-          ${r.notes ? `<div class="ingredients"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
-        </td>
-        <td class="meal-col">${renderMealCell(r.breakfastText, r.breakfastSub, r.breakfastCosts, r.breakfastIngredients, ingredientsLabel)}</td>
-        <td class="meal-col">${renderMealCell(r.lunchText, r.lunchSub, r.lunchCosts, r.lunchIngredients, ingredientsLabel)}</td>
-        <td class="meal-col">${renderMealCell(r.dinnerText, r.dinnerSub, r.dinnerCosts, r.dinnerIngredients, ingredientsLabel)}</td>
-        <td class="num center-col">${escapeHtml(r.cookedServed)}</td>
-        <td class="num center-col">${escapeHtml(r.students)}</td>
-        <td class="num bold emerald center-col">${escapeHtml(r.totalAmount)}</td>
-        <td class="avg-col">${renderAvgCostsCell(r, isEn)}</td>
-      </tr>`,
-    )
-    .join('');
+  const contentHtml = hasSeparateMeals
+    ? renderSeparateMealSectionsHtml(input.mealSections!, input, isEn)
+    : renderCombinedTableHtml(input, isEn);
 
-  const grandHtml = input.grandRow
-    ? `<tr class="grand">
-        <td>${escapeHtml(input.grandRow.label)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.breakfastText, input.grandRow.breakfastSub, input.grandRow.breakfastCosts, undefined, ingredientsLabel)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.lunchText, input.grandRow.lunchSub, input.grandRow.lunchCosts, undefined, ingredientsLabel)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.dinnerText, input.grandRow.dinnerSub, input.grandRow.dinnerCosts, undefined, ingredientsLabel)}</td>
-        <td class="num center-col">${escapeHtml(input.grandRow.cookedServed)}</td>
-        <td class="num center-col">${escapeHtml(input.grandRow.students)}</td>
-        <td class="num emerald center-col">${escapeHtml(input.grandRow.totalAmount)}</td>
-        <td class="avg-col">${renderAvgCostsCell(input.grandRow, isEn)}</td>
-      </tr>`
-    : '';
+  const subtitleText = hasSeparateMeals
+    ? isEn
+      ? 'Daily official report — separate table per meal with ingredients and cost breakdown'
+      : 'تقرير يومي رسمي — جدول مستقل لكل وجبة مع المكونات وتقسيم المبلغ'
+    : isEn
+      ? 'Official report of cooked, served & per-student meal costs'
+      : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب الواحد';
 
   return `<!doctype html>
 <html lang="${isEn ? 'en' : 'ar'}" dir="${dir}">
@@ -207,15 +357,33 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     .card-label { font-size: 10.5px; color: #475569; font-weight: 700; }
     .card-val { font-size: 14px; font-weight: 800; color: #0F172A; margin-top: 3px; direction: ltr; text-align: ${align}; }
     .card-sub { font-size: 9.5px; color: #475569; margin-top: 2px; line-height: 1.35; }
+    .meal-section { margin-top: 16px; }
+    .meal-section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #F0FDFA;
+      border: 1px solid #99F6E4;
+      border-bottom: 2px solid #0F766E;
+      border-radius: 8px 8px 0 0;
+      padding: 8px 12px;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .meal-section-title { font-size: 14px; font-weight: 800; color: #0F766E; }
+    .meal-section-meta { font-size: 9.5px; color: #475569; margin-top: 2px; }
+    .meal-section-total { font-size: 12px; color: #0F172A; display: flex; align-items: center; gap: 6px; }
+    .meal-section-total strong { color: #047857; font-size: 13px; }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 9.5px;
+      font-size: 10px;
       table-layout: fixed;
     }
+    thead { display: table-header-group; }
     th, td {
       border: 1px solid #CBD5E1;
-      padding: 5px 6px;
+      padding: 6px 7px;
       text-align: ${align};
       vertical-align: top;
       word-wrap: break-word;
@@ -227,19 +395,28 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       color: #1E293B;
       vertical-align: middle;
     }
-    tr { page-break-inside: avoid; }
-    .period-col { width: 12%; }
-    .meal-col { width: 18%; }
-    .center-col { width: 7.5%; vertical-align: middle; }
-    .avg-col { width: 11.5%; vertical-align: middle; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    /* Combined summary table (Monthly / Annual) */
+    .period-col { width: 14%; }
+    .meal-col { width: 20%; }
+    .total-col { width: 12%; vertical-align: middle; }
+    .avg-col { width: 14%; vertical-align: middle; }
+    /* Separate daily meal tables */
+    .m-date { width: 13%; }
+    .m-ing { width: 23%; white-space: normal; line-height: 1.4; }
+    .m-amt { width: 10%; vertical-align: middle; }
+    .m-cnt { width: 6.5%; vertical-align: middle; }
+    .m-cost { width: 11.5%; vertical-align: middle; }
     .num { direction: ltr; unicode-bidi: isolate; text-align: ${align}; font-variant-numeric: tabular-nums; }
-    .sub { font-size: 8.5px; color: #64748B; margin-top: 2px; }
-    .cost-line { font-size: 8.8px; color: #334155; margin-top: 1.5px; line-height: 1.35; }
+    .sub { font-size: 8.8px; color: #64748B; margin-top: 2px; }
+    .note-line { font-size: 8.5px; color: #475569; margin-top: 3px; padding-top: 2px; border-top: 1px dashed #CBD5E1; }
+    .cost-line { font-size: 9.2px; color: #334155; margin-top: 1.5px; line-height: 1.35; }
+    .formula { font-size: 8.5px; color: #64748B; margin-top: 2px; font-weight: 400; }
     .ingredients {
       margin-top: 3px;
       padding-top: 2px;
       border-top: 1px dashed #CBD5E1;
-      font-size: 8.5px;
+      font-size: 8.8px;
       color: #334155;
       line-height: 1.35;
       white-space: normal;
@@ -258,6 +435,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       font-weight: 700;
       color: #1E293B;
       page-break-inside: avoid;
+      break-inside: avoid;
     }
     .sig-line {
       margin: 40px auto 0;
@@ -285,6 +463,11 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     @media print {
       .print-toolbar { display: none !important; }
       body { padding: 0 !important; }
+      .meal-page-break {
+        break-before: page;
+        page-break-before: always;
+        margin-top: 0 !important;
+      }
     }
   </style>
 </head>
@@ -297,7 +480,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       ${APP_LOGO_SVG}
       <div>
         <div class="brand-title">${escapeHtml(input.appTitle)}</div>
-        <div class="brand-sub">${isEn ? 'Official report of cooked, served & per-student meal costs and ingredients' : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب والمكونات'}</div>
+        <div class="brand-sub">${subtitleText}</div>
       </div>
     </div>
     <div class="meta">
@@ -313,24 +496,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
 
   <div class="cards">${summaryHtml}</div>
 
-  <table>
-    <thead>
-      <tr>
-        <th class="period-col">${isEn ? 'Period' : 'الفترة'}</th>
-        <th class="meal-col">${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
-        <th class="meal-col">${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
-        <th class="meal-col">${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
-        <th class="center-col">${isEn ? 'Cooked / Served' : 'المطهية / المقدمة'}</th>
-        <th class="center-col">${isEn ? 'Students' : 'عدد الطلبة'}</th>
-        <th class="center-col">${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
-        <th class="avg-col">${isEn ? 'Avg. Costs' : 'متوسط التكلفة'}</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${bodyRows || `<tr><td colspan="8" style="text-align:center;padding:20px;color:#64748B;">${isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}</td></tr>`}
-      ${grandHtml}
-    </tbody>
-  </table>
+  ${contentHtml}
 
   <div class="signatures">
     <div>
