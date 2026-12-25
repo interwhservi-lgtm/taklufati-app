@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Printer, X } from 'lucide-react';
-import { type DailyReport, type UserPublic } from '../types.ts';
+import { type DailyReport, type MealSlotKey, type UserPublic } from '../types.ts';
 import { downloadCSV, formatDateArabic, formatMoney, formatMonthArabic } from '../lib/format.ts';
 import { getRoleLabel, useLanguage } from '../lib/i18n.tsx';
 import {
   buildPrintableReportHtml,
   downloadPrintableHtml,
   printReportDocument,
+  type MealTypeKey,
   type PrintMealSection,
   type PrintMealTableRow,
   type PrintReportInput,
@@ -29,25 +30,28 @@ interface AggRow {
   subLabel?: string;
   breakfastAmt: number;
   breakfastCooked: number;
-  breakfastServed: number;
-  breakfastStudents: number;
+  breakfastServed: number; // reserved count
+  breakfastStudents: number; // served count
   breakfastIngredients: string[];
   lunchAmt: number;
   lunchCooked: number;
-  lunchServed: number;
-  lunchStudents: number;
+  lunchServed: number; // reserved count
+  lunchStudents: number; // served count
   lunchIngredients: string[];
   dinnerAmt: number;
   dinnerCooked: number;
-  dinnerServed: number;
-  dinnerStudents: number;
+  dinnerServed: number; // reserved count
+  dinnerStudents: number; // served count
   dinnerIngredients: string[];
   totalCooked: number;
-  totalServed: number;
-  totalStudents: number;
+  totalServed: number; // reserved total
+  totalStudents: number; // served total
   totalAmount: number;
   notes: string[];
 }
+
+const ALL_MEAL_SLOTS: MealSlotKey[] = ['breakfast', 'lunch', 'dinner'];
+const ALL_MEAL_TYPES: MealTypeKey[] = ['cooked', 'reserved', 'served'];
 
 function pushUniqueText(list: string[], value?: string) {
   const clean = typeof value === 'string' ? value.trim() : '';
@@ -124,6 +128,34 @@ export function ReportsView({
   const [selectedUserId, setSelectedUserId] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [selectedYear, setSelectedYear] = useState(() => new Date().toISOString().slice(0, 4));
+  const [selectedMeals, setSelectedMeals] = useState<MealSlotKey[]>([...ALL_MEAL_SLOTS]);
+  const [selectedMealTypes, setSelectedMealTypes] = useState<MealTypeKey[]>([...ALL_MEAL_TYPES]);
+
+  const toggleMeal = (meal: MealSlotKey) => {
+    setSelectedMeals((prev) => {
+      if (prev.includes(meal)) {
+        if (prev.length === 1) {
+          onNotify(tr('يجب اختيار وجبة واحدة على الأقل.', 'Select at least one meal.'), 'err');
+          return prev;
+        }
+        return prev.filter((m) => m !== meal);
+      }
+      return ALL_MEAL_SLOTS.filter((m) => m === meal || prev.includes(m));
+    });
+  };
+
+  const toggleMealType = (type: MealTypeKey) => {
+    setSelectedMealTypes((prev) => {
+      if (prev.includes(type)) {
+        if (prev.length === 1) {
+          onNotify(tr('يجب اختيار نوع وجبة واحد على الأقل.', 'Select at least one meal type.'), 'err');
+          return prev;
+        }
+        return prev.filter((t) => t !== type);
+      }
+      return ALL_MEAL_TYPES.filter((t) => t === type || prev.includes(t));
+    });
+  };
 
   const scopedReports = useMemo(() => {
     if (!isAdmin || selectedUserId === 'all') return reports;
@@ -148,10 +180,7 @@ export function ReportsView({
         .filter((r) => r.date.startsWith(selectedMonth))
         .sort((a, b) => a.date.localeCompare(b.date))
         .map((r) => {
-          const row = emptyAgg(
-            r.id,
-            formatDateArabic(r.date, lang),
-          );
+          const row = emptyAgg(r.id, formatDateArabic(r.date, lang));
           if (isAdmin && selectedUserId === 'all') {
             row.subLabel = `${r.ownerName} — ${r.unitName}`;
           }
@@ -231,51 +260,51 @@ export function ReportsView({
             'Period',
             `Breakfast (${currency})`,
             'Breakfast / Cooked',
+            'Breakfast / Reserved',
             'Breakfast / Served',
-            'Breakfast / Student',
             'Breakfast Ingredients',
             `Lunch (${currency})`,
             'Lunch / Cooked',
+            'Lunch / Reserved',
             'Lunch / Served',
-            'Lunch / Student',
             'Lunch Ingredients',
             `Dinner (${currency})`,
             'Dinner / Cooked',
+            'Dinner / Reserved',
             'Dinner / Served',
-            'Dinner / Student',
             'Dinner Ingredients',
             'Cooked Meals',
+            'Reserved Meals',
             'Served Meals',
-            'Total Students',
             `Total Amount (${currency})`,
             'Avg Cost / Cooked',
+            'Avg Cost / Reserved',
             'Avg Cost / Served',
-            'Avg Cost / Student',
           ]
         : [
             'الفترة',
             `مبلغ الفطور (${currency})`,
             'الفطور / الوجبة المطهية',
+            'الفطور / الوجبة المحجوزة',
             'الفطور / الوجبة المقدمة',
-            'الفطور / الطالب',
             'مكونات الفطور',
             `مبلغ الغداء (${currency})`,
             'الغداء / الوجبة المطهية',
+            'الغداء / الوجبة المحجوزة',
             'الغداء / الوجبة المقدمة',
-            'الغداء / الطالب',
             'مكونات الغداء',
             `مبلغ العشاء (${currency})`,
             'العشاء / الوجبة المطهية',
+            'العشاء / الوجبة المحجوزة',
             'العشاء / الوجبة المقدمة',
-            'العشاء / الطالب',
             'مكونات العشاء',
             'الوجبات المطهية',
+            'الوجبات المحجوزة',
             'الوجبات المقدمة',
-            'إجمالي الطلبة',
             `المبلغ الإجمالي (${currency})`,
             'متوسط الوجبة المطهية',
+            'متوسط الوجبة المحجوزة',
             'متوسط الوجبة المقدمة',
-            'متوسط تكلفة الطالب',
           ],
       [
         ...rows.map((r) => [
@@ -333,16 +362,35 @@ export function ReportsView({
     onNotify(tr('تم حفظ وتصدير التقرير بصيغة CSV بنجاح.', 'Report exported as CSV successfully.'), 'ok');
   };
 
-  const mealCostsLines = (amt: number, cooked: number, served: number, students: number) => [
-    `${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), currency)}`,
-    `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), currency)}`,
-    `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), currency)}`,
-  ];
+  const mealCostsLines = (amt: number, cooked: number, reserved: number, served: number) => {
+    const lines: string[] = [];
+    if (selectedMealTypes.includes('cooked')) {
+      lines.push(`${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), currency)}`);
+    }
+    if (selectedMealTypes.includes('reserved')) {
+      lines.push(`${tr('محجوزة:', 'Reserved:')} ${formatMoney(avg(amt, reserved), currency)}`);
+    }
+    if (selectedMealTypes.includes('served')) {
+      lines.push(`${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), currency)}`);
+    }
+    return lines;
+  };
 
-  const buildMealSection = (
-    key: 'breakfast' | 'lunch' | 'dinner',
-    title: string,
-  ): PrintMealSection => {
+  const mealCountSub = (cooked: number, reserved: number, served: number) => {
+    const parts: string[] = [];
+    if (selectedMealTypes.includes('cooked')) {
+      parts.push(`${tr('مطهية:', 'C:')} ${cooked}`);
+    }
+    if (selectedMealTypes.includes('reserved')) {
+      parts.push(`${tr('محجوزة:', 'R:')} ${reserved}`);
+    }
+    if (selectedMealTypes.includes('served')) {
+      parts.push(`${tr('مقدمة:', 'S:')} ${served}`);
+    }
+    return parts.join(' · ');
+  };
+
+  const buildMealSection = (key: MealSlotKey, title: string): PrintMealSection => {
     const getMeal = (r: AggRow) =>
       key === 'breakfast'
         ? { amt: r.breakfastAmt, cooked: r.breakfastCooked, served: r.breakfastServed, students: r.breakfastStudents, ing: r.breakfastIngredients }
@@ -391,96 +439,64 @@ export function ReportsView({
     };
   };
 
-  const buildPrintPayload = (): PrintReportInput => ({
-    lang,
-    appTitle,
-    periodTitle,
-    ownerLabel: activeOwnerLabel,
-    showIngredients: tab === 'daily',
-    mealSections:
-      tab === 'daily'
-        ? [
-            buildMealSection('breakfast', tr('جدول فطور الصباح', 'Breakfast Table')),
-            buildMealSection('lunch', tr('جدول وجبة الغداء', 'Lunch Table')),
-            buildMealSection('dinner', tr('جدول وجبة العشاء', 'Dinner Table')),
-          ]
-        : undefined,
-    summaryCards: [
-      {
-        label: tr('فطور الصباح', 'Breakfast'),
-        value: formatMoney(grand.breakfastAmt, currency),
-        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}`,
-        extraLines: [
-          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastCooked), currency)}`,
-          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.breakfastAmt, grand.breakfastServed), currency)}`,
-        ],
-      },
-      {
-        label: tr('وجبة الغداء', 'Lunch'),
-        value: formatMoney(grand.lunchAmt, currency),
-        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}`,
-        extraLines: [
-          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchCooked), currency)}`,
-          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.lunchAmt, grand.lunchServed), currency)}`,
-        ],
-      },
-      {
-        label: tr('وجبة العشاء', 'Dinner'),
-        value: formatMoney(grand.dinnerAmt, currency),
-        sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}`,
-        extraLines: [
-          `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerCooked), currency)}`,
-          `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(grand.dinnerAmt, grand.dinnerServed), currency)}`,
-        ],
-      },
-      {
-        label: tr('المجموع العام', 'Grand Total'),
-        value: formatMoney(grand.totalAmount, currency),
-        sub: `${tr('متوسط الطالب:', 'Avg/student:')} ${formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}`,
-        extraLines: [
-          `${tr('متوسط المطهية:', 'Avg/cooked:')} ${formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}`,
-          `${tr('متوسط المقدمة:', 'Avg/served:')} ${formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}`,
-        ],
-      },
-    ],
-    rows: rows.map((r) => ({
-      label: r.label,
-      subLabel: r.subLabel,
-      breakfastText: formatMoney(r.breakfastAmt, currency),
-      breakfastSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${r.breakfastServed}/${r.breakfastCooked} · ${r.breakfastStudents} ${tr('طالب', 'st.')}`,
-      breakfastCosts: mealCostsLines(r.breakfastAmt, r.breakfastCooked, r.breakfastServed, r.breakfastStudents),
-      lunchText: formatMoney(r.lunchAmt, currency),
-      lunchSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${r.lunchServed}/${r.lunchCooked} · ${r.lunchStudents} ${tr('طالب', 'st.')}`,
-      lunchCosts: mealCostsLines(r.lunchAmt, r.lunchCooked, r.lunchServed, r.lunchStudents),
-      dinnerText: formatMoney(r.dinnerAmt, currency),
-      dinnerSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${r.dinnerServed}/${r.dinnerCooked} · ${r.dinnerStudents} ${tr('طالب', 'st.')}`,
-      dinnerCosts: mealCostsLines(r.dinnerAmt, r.dinnerCooked, r.dinnerServed, r.dinnerStudents),
-      totalAmount: formatMoney(r.totalAmount, currency),
-      avgCookedCost: formatMoney(avg(r.totalAmount, r.totalCooked), currency),
-      avgServedCost: formatMoney(avg(r.totalAmount, r.totalServed), currency),
-      avgCost: formatMoney(avg(r.totalAmount, r.totalStudents), currency),
-      notes: tab === 'daily' ? joinIng(r.notes) : '',
-    })),
-    grandRow:
-      rows.length > 0
-        ? {
-            label: grand.label,
-            breakfastText: formatMoney(grand.breakfastAmt, currency),
-            breakfastSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${grand.breakfastServed}/${grand.breakfastCooked} · ${grand.breakfastStudents} ${tr('طالب', 'st.')}`,
-            breakfastCosts: mealCostsLines(grand.breakfastAmt, grand.breakfastCooked, grand.breakfastServed, grand.breakfastStudents),
-            lunchText: formatMoney(grand.lunchAmt, currency),
-            lunchSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${grand.lunchServed}/${grand.lunchCooked} · ${grand.lunchStudents} ${tr('طالب', 'st.')}`,
-            lunchCosts: mealCostsLines(grand.lunchAmt, grand.lunchCooked, grand.lunchServed, grand.lunchStudents),
-            dinnerText: formatMoney(grand.dinnerAmt, currency),
-            dinnerSub: `${tr('مقدمة/مطهية:', 'S/C:')} ${grand.dinnerServed}/${grand.dinnerCooked} · ${grand.dinnerStudents} ${tr('طالب', 'st.')}`,
-            dinnerCosts: mealCostsLines(grand.dinnerAmt, grand.dinnerCooked, grand.dinnerServed, grand.dinnerStudents),
-            totalAmount: formatMoney(grand.totalAmount, currency),
-            avgCookedCost: formatMoney(avg(grand.totalAmount, grand.totalCooked), currency),
-            avgServedCost: formatMoney(avg(grand.totalAmount, grand.totalServed), currency),
-            avgCost: formatMoney(avg(grand.totalAmount, grand.totalStudents), currency),
-          }
-        : null,
-  });
+  const buildPrintPayload = (): PrintReportInput => {
+    const sectionsAll: PrintMealSection[] = [
+      buildMealSection('breakfast', tr('جدول فطور الصباح', 'Breakfast Table')),
+      buildMealSection('lunch', tr('جدول وجبة الغداء', 'Lunch Table')),
+      buildMealSection('dinner', tr('جدول وجبة العشاء', 'Dinner Table')),
+    ];
+
+    return {
+      lang,
+      appTitle,
+      periodTitle,
+      ownerLabel: activeOwnerLabel,
+      visibleMeals: selectedMeals,
+      mealTypes: selectedMealTypes,
+      showIngredients: tab === 'daily',
+      mealSections:
+        tab === 'daily'
+          ? sectionsAll.filter((s) => selectedMeals.includes(s.key))
+          : undefined,
+      rows: rows.map((r) => ({
+        label: r.label,
+        subLabel: r.subLabel,
+        breakfastText: formatMoney(r.breakfastAmt, currency),
+        breakfastSub: mealCountSub(r.breakfastCooked, r.breakfastServed, r.breakfastStudents),
+        breakfastCosts: mealCostsLines(r.breakfastAmt, r.breakfastCooked, r.breakfastServed, r.breakfastStudents),
+        lunchText: formatMoney(r.lunchAmt, currency),
+        lunchSub: mealCountSub(r.lunchCooked, r.lunchServed, r.lunchStudents),
+        lunchCosts: mealCostsLines(r.lunchAmt, r.lunchCooked, r.lunchServed, r.lunchStudents),
+        dinnerText: formatMoney(r.dinnerAmt, currency),
+        dinnerSub: mealCountSub(r.dinnerCooked, r.dinnerServed, r.dinnerStudents),
+        dinnerCosts: mealCostsLines(r.dinnerAmt, r.dinnerCooked, r.dinnerServed, r.dinnerStudents),
+        totalAmount: formatMoney(r.totalAmount, currency),
+        avgCookedCost: formatMoney(avg(r.totalAmount, r.totalCooked), currency),
+        avgReservedCost: formatMoney(avg(r.totalAmount, r.totalServed), currency),
+        avgServedCost: formatMoney(avg(r.totalAmount, r.totalStudents), currency),
+        notes: tab === 'daily' ? joinIng(r.notes) : '',
+      })),
+      grandRow:
+        rows.length > 0
+          ? {
+              label: grand.label,
+              breakfastText: formatMoney(grand.breakfastAmt, currency),
+              breakfastSub: mealCountSub(grand.breakfastCooked, grand.breakfastServed, grand.breakfastStudents),
+              breakfastCosts: mealCostsLines(grand.breakfastAmt, grand.breakfastCooked, grand.breakfastServed, grand.breakfastStudents),
+              lunchText: formatMoney(grand.lunchAmt, currency),
+              lunchSub: mealCountSub(grand.lunchCooked, grand.lunchServed, grand.lunchStudents),
+              lunchCosts: mealCostsLines(grand.lunchAmt, grand.lunchCooked, grand.lunchServed, grand.lunchStudents),
+              dinnerText: formatMoney(grand.dinnerAmt, currency),
+              dinnerSub: mealCountSub(grand.dinnerCooked, grand.dinnerServed, grand.dinnerStudents),
+              dinnerCosts: mealCostsLines(grand.dinnerAmt, grand.dinnerCooked, grand.dinnerServed, grand.dinnerStudents),
+              totalAmount: formatMoney(grand.totalAmount, currency),
+              avgCookedCost: formatMoney(avg(grand.totalAmount, grand.totalCooked), currency),
+              avgReservedCost: formatMoney(avg(grand.totalAmount, grand.totalServed), currency),
+              avgServedCost: formatMoney(avg(grand.totalAmount, grand.totalStudents), currency),
+            }
+          : null,
+    };
+  };
 
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
@@ -522,6 +538,18 @@ export function ReportsView({
       'ok',
     );
   };
+
+  const mealCheckboxItems: Array<{ key: MealSlotKey; label: string }> = [
+    { key: 'breakfast', label: tr('فطور الصباح', 'Breakfast') },
+    { key: 'lunch', label: tr('وجبة الغداء', 'Lunch') },
+    { key: 'dinner', label: tr('وجبة العشاء', 'Dinner') },
+  ];
+
+  const typeCheckboxItems: Array<{ key: MealTypeKey; label: string }> = [
+    { key: 'cooked', label: tr('مطهية', 'Cooked') },
+    { key: 'reserved', label: tr('محجوزة', 'Reserved') },
+    { key: 'served', label: tr('مقدمة', 'Served') },
+  ];
 
   return (
     <div className="space-y-6">
@@ -570,119 +598,202 @@ export function ReportsView({
         </div>
       </div>
 
-      {/* Controls */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-          {(
-            [
-              ['daily', tr('اليومي', 'Daily')],
-              ['monthly', tr('الشهري', 'Monthly')],
-              ['annual', tr('السنوي', 'Annual')],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setTab(val)}
-              className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                tab === val
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+      {/* Period & Filter Controls */}
+      <div className="no-print space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+            {(
+              [
+                ['daily', tr('اليومي', 'Daily')],
+                ['monthly', tr('الشهري', 'Monthly')],
+                ['annual', tr('السنوي', 'Annual')],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setTab(val)}
+                className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  tab === val
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {tab === 'daily' && (
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+              >
+                {availableMonths.map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthArabic(m, lang)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {tab === 'monthly' && (
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {isEn ? `Year ${y}` : `سنة ${y}`}
+                  </option>
+                ))}
+              </select>
+            )}
+            {isAdmin && (
+              <select
+                value={selectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+              >
+                <option value="all">{tr('جميع المستخدمين والوحدات', 'All users & units')}</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} — {u.unitName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {tab === 'daily' && (
-            <select
-              value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-            >
-              {availableMonths.map((m) => (
-                <option key={m} value={m}>
-                  {formatMonthArabic(m, lang)}
-                </option>
-              ))}
-            </select>
-          )}
-          {tab === 'monthly' && (
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-            >
-              {availableYears.map((y) => (
-                <option key={y} value={y}>
-                  {isEn ? `Year ${y}` : `سنة ${y}`}
-                </option>
-              ))}
-            </select>
-          )}
-          {isAdmin && (
-            <select
-              value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-            >
-              <option value="all">{tr('جميع المستخدمين والوحدات', 'All users & units')}</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.fullName} — {u.unitName}
-                </option>
-              ))}
-            </select>
-          )}
+        {/* Print Options Checkboxes */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              {tr('الوجبات للطباعة:', 'Meals to print:')}
+            </span>
+            {mealCheckboxItems.map((item) => {
+              const checked = selectedMeals.includes(item.key);
+              return (
+                <label
+                  key={item.key}
+                  className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleMeal(item.key)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
+                  />
+                  <span>{item.label}</span>
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-bold text-slate-700 dark:text-slate-200">
+              {tr('نوع الوجبة:', 'Meal type:')}
+            </span>
+            {typeCheckboxItems.map((item) => {
+              const checked = selectedMealTypes.includes(item.key);
+              return (
+                <label
+                  key={item.key}
+                  className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleMealType(item.key)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
+                  />
+                  <span>{item.label}</span>
+                </label>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print-break-inside-avoid">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">{tr('فطور الصباح', 'Breakfast')}</p>
-          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
-            {formatMoney(grand.breakfastAmt, currency)}
-          </p>
-          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastCooked), currency)}</span></p>
-            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastServed), currency)}</span></p>
-            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}</span></p>
+      {/* Summary Cards (screen only — removed from print!) */}
+      <section className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {selectedMeals.includes('breakfast') && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-xs text-slate-500">{tr('فطور الصباح', 'Breakfast')}</p>
+            <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
+              {formatMoney(grand.breakfastAmt, currency)}
+            </p>
+            <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {selectedMealTypes.includes('cooked') && (
+                <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastCooked), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('reserved') && (
+                <p>{tr('للمحجوزة:', 'Per reserved:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastServed), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('served') && (
+                <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.breakfastAmt, grand.breakfastStudents), currency)}</span></p>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">{tr('وجبة الغداء', 'Lunch')}</p>
-          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
-            {formatMoney(grand.lunchAmt, currency)}
-          </p>
-          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchCooked), currency)}</span></p>
-            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchServed), currency)}</span></p>
-            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}</span></p>
+        )}
+        {selectedMeals.includes('lunch') && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-xs text-slate-500">{tr('وجبة الغداء', 'Lunch')}</p>
+            <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
+              {formatMoney(grand.lunchAmt, currency)}
+            </p>
+            <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {selectedMealTypes.includes('cooked') && (
+                <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchCooked), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('reserved') && (
+                <p>{tr('للمحجوزة:', 'Per reserved:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchServed), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('served') && (
+                <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.lunchAmt, grand.lunchStudents), currency)}</span></p>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500">{tr('وجبة العشاء', 'Dinner')}</p>
-          <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
-            {formatMoney(grand.dinnerAmt, currency)}
-          </p>
-          <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerCooked), currency)}</span></p>
-            <p>{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerServed), currency)}</span></p>
-            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للطالب:', 'Per student:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}</span></p>
+        )}
+        {selectedMeals.includes('dinner') && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <p className="text-xs text-slate-500">{tr('وجبة العشاء', 'Dinner')}</p>
+            <p className={`mt-1.5 font-num text-xl font-bold text-slate-900 dark:text-white ${alignClass}`}>
+              {formatMoney(grand.dinnerAmt, currency)}
+            </p>
+            <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {selectedMealTypes.includes('cooked') && (
+                <p>{tr('للمطهية:', 'Per cooked:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerCooked), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('reserved') && (
+                <p>{tr('للمحجوزة:', 'Per reserved:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerServed), currency)}</span></p>
+              )}
+              {selectedMealTypes.includes('served') && (
+                <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('للمقدمة:', 'Per served:')} <span className="font-num">{formatMoney(avg(grand.dinnerAmt, grand.dinnerStudents), currency)}</span></p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <div className="rounded-xl border border-teal-700/25 bg-teal-50/60 dark:bg-teal-950/30 p-4">
           <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">{tr('المجموع العام', 'Grand Total')}</p>
           <p className={`mt-1.5 font-num text-xl font-bold text-teal-800 dark:text-teal-300 ${alignClass}`}>
             {formatMoney(grand.totalAmount, currency)}
           </p>
           <div className="mt-1.5 space-y-0.5 text-[11px] text-teal-800/80 dark:text-teal-300/80">
-            <p>{tr('متوسط المطهية:', 'Avg/cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span></p>
-            <p>{tr('متوسط المقدمة:', 'Avg/served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span></p>
-            <p className="font-bold text-teal-800 dark:text-teal-200">{tr('متوسط الطالب:', 'Avg/student:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span></p>
+            {selectedMealTypes.includes('cooked') && (
+              <p>{tr('متوسط المطهية:', 'Avg/cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span></p>
+            )}
+            {selectedMealTypes.includes('reserved') && (
+              <p>{tr('متوسط المحجوزة:', 'Avg/reserved:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span></p>
+            )}
+            {selectedMealTypes.includes('served') && (
+              <p className="font-bold text-teal-800 dark:text-teal-200">{tr('متوسط المقدمة:', 'Avg/served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span></p>
+            )}
           </div>
         </div>
       </section>
@@ -694,9 +805,15 @@ export function ReportsView({
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
                 <th className="py-3 px-4 whitespace-nowrap">{tr('الفترة', 'Period')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح', 'Breakfast')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة الغداء', 'Lunch')}</th>
-                <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة العشاء', 'Dinner')}</th>
+                {selectedMeals.includes('breakfast') && (
+                  <th className="py-3 px-4 whitespace-nowrap">{tr('فطور الصباح', 'Breakfast')}</th>
+                )}
+                {selectedMeals.includes('lunch') && (
+                  <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة الغداء', 'Lunch')}</th>
+                )}
+                {selectedMeals.includes('dinner') && (
+                  <th className="py-3 px-4 whitespace-nowrap">{tr('وجبة العشاء', 'Dinner')}</th>
+                )}
                 <th className="py-3 px-4 whitespace-nowrap">{tr('الإجمالي', 'Total')}</th>
                 <th className={`py-3 px-4 whitespace-nowrap ${endAlignClass}`}>{tr('متوسط التكلفة', 'Avg. Costs')}</th>
               </tr>
@@ -717,43 +834,59 @@ export function ReportsView({
                       </p>
                     )}
                   </td>
-                  {([
-                    { amt: r.breakfastAmt, cooked: r.breakfastCooked, served: r.breakfastServed, students: r.breakfastStudents, ing: r.breakfastIngredients },
-                    { amt: r.lunchAmt, cooked: r.lunchCooked, served: r.lunchServed, students: r.lunchStudents, ing: r.lunchIngredients },
-                    { amt: r.dinnerAmt, cooked: r.dinnerCooked, served: r.dinnerServed, students: r.dinnerStudents, ing: r.dinnerIngredients },
-                  ] as const).map((m, idx) => (
-                    <td key={idx} className="py-3 px-4 text-xs min-w-[175px] max-w-[230px]">
-                      <p className="font-num font-bold text-slate-900 dark:text-white">{formatMoney(m.amt, currency)}</p>
-                      <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        <p>{tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
-                        <p>{tr('مقدمة:', 'Served:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
-                        <p>{tr('طالب:', 'Student:')} <span className="font-num font-semibold text-teal-700 dark:text-teal-400">{formatMoney(avg(m.amt, m.students), currency)}</span></p>
-                        <p className="text-[10.5px] text-slate-500">
-                          {m.served}/{m.cooked} · {m.students} {tr('طالب', 'st.')}
-                        </p>
-                      </div>
-                      {tab === 'daily' && m.ing.length > 0 && (
-                        <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{tr('المكونات:', 'Ingredients:')}</span>{' '}
-                          {joinIng(m.ing)}
-                        </p>
-                      )}
-                    </td>
-                  ))}
+                  {selectedMeals.map((slot) => {
+                    const m =
+                      slot === 'breakfast'
+                        ? { amt: r.breakfastAmt, cooked: r.breakfastCooked, reserved: r.breakfastServed, served: r.breakfastStudents, ing: r.breakfastIngredients }
+                        : slot === 'lunch'
+                          ? { amt: r.lunchAmt, cooked: r.lunchCooked, reserved: r.lunchServed, served: r.lunchStudents, ing: r.lunchIngredients }
+                          : { amt: r.dinnerAmt, cooked: r.dinnerCooked, reserved: r.dinnerServed, served: r.dinnerStudents, ing: r.dinnerIngredients };
+                    return (
+                      <td key={slot} className="py-3 px-4 text-xs min-w-[175px] max-w-[230px]">
+                        <p className="font-num font-bold text-slate-900 dark:text-white">{formatMoney(m.amt, currency)}</p>
+                        <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {selectedMealTypes.includes('cooked') && (
+                            <p>{tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
+                          )}
+                          {selectedMealTypes.includes('reserved') && (
+                            <p>{tr('محجوزة:', 'Reserved:')} <span className="font-num text-slate-700 dark:text-slate-200">{formatMoney(avg(m.amt, m.reserved), currency)}</span></p>
+                          )}
+                          {selectedMealTypes.includes('served') && (
+                            <p>{tr('مقدمة:', 'Served:')} <span className="font-num font-semibold text-teal-700 dark:text-teal-400">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
+                          )}
+                          <p className="text-[10.5px] text-slate-500">
+                            {mealCountSub(m.cooked, m.reserved, m.served)}
+                          </p>
+                        </div>
+                        {tab === 'daily' && m.ing.length > 0 && (
+                          <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">{tr('المكونات:', 'Ingredients:')}</span>{' '}
+                            {joinIng(m.ing)}
+                          </p>
+                        )}
+                      </td>
+                    );
+                  })}
                   <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${alignClass} whitespace-nowrap`}>
                     {formatMoney(r.totalAmount, currency)}
                   </td>
                   <td className={`py-3 px-4 text-[11px] whitespace-nowrap ${endAlignClass}`}>
                     <div className="space-y-0.5">
-                      <p className="text-slate-500 dark:text-slate-400">
-                        {tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalCooked), currency)}</span>
-                      </p>
-                      <p className="text-slate-500 dark:text-slate-400">
-                        {tr('مقدمة:', 'Served:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalServed), currency)}</span>
-                      </p>
-                      <p className="font-bold text-teal-700 dark:text-teal-400">
-                        {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(r.totalAmount, r.totalStudents), currency)}</span>
-                      </p>
+                      {selectedMealTypes.includes('cooked') && (
+                        <p className="text-slate-500 dark:text-slate-400">
+                          {tr('مطهية:', 'Cooked:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalCooked), currency)}</span>
+                        </p>
+                      )}
+                      {selectedMealTypes.includes('reserved') && (
+                        <p className="text-slate-500 dark:text-slate-400">
+                          {tr('محجوزة:', 'Reserved:')} <span className="font-num text-slate-800 dark:text-slate-200">{formatMoney(avg(r.totalAmount, r.totalServed), currency)}</span>
+                        </p>
+                      )}
+                      {selectedMealTypes.includes('served') && (
+                        <p className="font-bold text-teal-700 dark:text-teal-400">
+                          {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(r.totalAmount, r.totalStudents), currency)}</span>
+                        </p>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -761,44 +894,60 @@ export function ReportsView({
               {rows.length > 0 && (
                 <tr className="bg-slate-50 dark:bg-slate-950/60 font-bold border-t border-slate-200 dark:border-slate-700 align-top">
                   <td className="py-3.5 px-4 text-slate-900 dark:text-white">{grand.label}</td>
-                  {([
-                    { amt: grand.breakfastAmt, cooked: grand.breakfastCooked, served: grand.breakfastServed, students: grand.breakfastStudents },
-                    { amt: grand.lunchAmt, cooked: grand.lunchCooked, served: grand.lunchServed, students: grand.lunchStudents },
-                    { amt: grand.dinnerAmt, cooked: grand.dinnerCooked, served: grand.dinnerServed, students: grand.dinnerStudents },
-                  ] as const).map((m, idx) => (
-                    <td key={idx} className={`py-3.5 px-4 text-xs ${alignClass}`}>
-                      <p className="font-num font-bold">{formatMoney(m.amt, currency)}</p>
-                      <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
-                        <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
-                        <p>{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
-                        <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(m.amt, m.students), currency)}</span></p>
-                        <p className="text-slate-500">
-                          {m.served}/{m.cooked} · {m.students} {tr('طالب', 'st.')}
-                        </p>
-                      </div>
-                    </td>
-                  ))}
+                  {selectedMeals.map((slot) => {
+                    const m =
+                      slot === 'breakfast'
+                        ? { amt: grand.breakfastAmt, cooked: grand.breakfastCooked, reserved: grand.breakfastServed, served: grand.breakfastStudents }
+                        : slot === 'lunch'
+                          ? { amt: grand.lunchAmt, cooked: grand.lunchCooked, reserved: grand.lunchServed, served: grand.lunchStudents }
+                          : { amt: grand.dinnerAmt, cooked: grand.dinnerCooked, reserved: grand.dinnerServed, served: grand.dinnerStudents };
+                    return (
+                      <td key={slot} className={`py-3.5 px-4 text-xs ${alignClass}`}>
+                        <p className="font-num font-bold">{formatMoney(m.amt, currency)}</p>
+                        <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                          {selectedMealTypes.includes('cooked') && (
+                            <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), currency)}</span></p>
+                          )}
+                          {selectedMealTypes.includes('reserved') && (
+                            <p>{tr('محجوزة:', 'Reserved:')} <span className="font-num">{formatMoney(avg(m.amt, m.reserved), currency)}</span></p>
+                          )}
+                          {selectedMealTypes.includes('served') && (
+                            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), currency)}</span></p>
+                          )}
+                          <p className="text-slate-500">
+                            {mealCountSub(m.cooked, m.reserved, m.served)}
+                          </p>
+                        </div>
+                      </td>
+                    );
+                  })}
                   <td className={`py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 ${alignClass}`}>
                     {formatMoney(grand.totalAmount, currency)}
                   </td>
                   <td className={`py-3.5 px-4 text-[11px] whitespace-nowrap ${endAlignClass}`}>
                     <div className="space-y-0.5">
-                      <p className="text-slate-600 dark:text-slate-400 font-medium">
-                        {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span>
-                      </p>
-                      <p className="text-slate-600 dark:text-slate-400 font-medium">
-                        {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span>
-                      </p>
-                      <p className="text-teal-700 dark:text-teal-400 font-bold">
-                        {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span>
-                      </p>
+                      {selectedMealTypes.includes('cooked') && (
+                        <p className="text-slate-600 dark:text-slate-400 font-medium">
+                          {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalCooked), currency)}</span>
+                        </p>
+                      )}
+                      {selectedMealTypes.includes('reserved') && (
+                        <p className="text-slate-600 dark:text-slate-400 font-medium">
+                          {tr('محجوزة:', 'Reserved:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalServed), currency)}</span>
+                        </p>
+                      )}
+                      {selectedMealTypes.includes('served') && (
+                        <p className="text-teal-700 dark:text-teal-400 font-bold">
+                          {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(grand.totalAmount, grand.totalStudents), currency)}</span>
+                        </p>
+                      )}
                     </div>
                   </td>
                 </tr>
               )}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={3 + selectedMeals.length} className="py-10 text-center text-sm text-slate-500">
                     {tr('لا توجد بيانات مسجلة ضمن هذه الفترة.', 'No data recorded for this period.')}
                   </td>
                 </tr>

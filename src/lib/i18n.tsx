@@ -121,13 +121,13 @@ export function getRoleLabel(role: UserRole, lang: Language): string {
 
 const ROLE_DESCRIPTIONS_EN: Record<UserRole, string> = {
   admin: 'Full management of users, usernames, passwords, all reports, and contact settings.',
-  storekeeper: 'Add daily meals, calculate per-student cost, and edit/delete your own reports only.',
+  storekeeper: 'Add daily meals, calculate cooked, reserved, and served meal costs, and edit/delete your own reports only.',
   head: 'Record, review, save, and print your unit daily, monthly, and annual reports.',
 };
 
 const ROLE_DESCRIPTIONS_AR: Record<UserRole, string> = {
   admin: 'إدارة كاملة للمستخدمين وأسماء الدخول وكلمات المرور وتعديل تقارير الجميع وإعدادات التواصل.',
-  storekeeper: 'إضافة وجباته اليومية وحساب تكلفة الطالب الواحد وتعديل وحذف تقاريره الخاصة فقط.',
+  storekeeper: 'إضافة وجباته اليومية وحساب تكلفة الوجبة المطهية والمحجوزة والمقدمة وتعديل وحذف تقاريره الخاصة فقط.',
   head: 'تسجيل ومراجعة تقارير وحدته اليومية والشهرية والسنوية وحفظها وطباعتها.',
 };
 
@@ -156,13 +156,18 @@ export function getBrandName(lang: Language): string {
 }
 
 export function getDisplayAppTitle(rawTitle: string, lang: Language): string {
+  const cleaned = rawTitle.trim();
+  const isDefault =
+    !cleaned ||
+    cleaned === 'تكلفتي — حساب تكلفة الوجبات والتقارير' ||
+    cleaned === 'تكلفتي';
   if (lang === 'en') {
-    if (!rawTitle || rawTitle.startsWith('تكلفتي')) {
-      return 'Taklufati — Meal Cost & Reports';
+    if (isDefault || cleaned.startsWith('تكلفتي')) {
+      return 'Taklufati';
     }
-    return rawTitle;
+    return cleaned;
   }
-  return rawTitle || 'تكلفتي — حساب تكلفة الوجبات والتقارير';
+  return isDefault ? 'تكلفتي' : cleaned;
 }
 
 export function getDisplayCurrency(currency: string, lang: Language): string {

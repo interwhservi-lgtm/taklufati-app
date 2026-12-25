@@ -7,6 +7,9 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+export type MealTypeKey = 'cooked' | 'reserved' | 'served';
+export type MealSlotKeyPrint = 'breakfast' | 'lunch' | 'dinner';
+
 export interface PrintReportRow {
   label: string;
   subLabel?: string;
@@ -24,8 +27,8 @@ export interface PrintReportRow {
   dinnerIngredients?: string;
   totalAmount: string;
   avgCookedCost?: string;
+  avgReservedCost?: string;
   avgServedCost?: string;
-  avgCost: string;
   notes?: string;
 }
 
@@ -36,15 +39,15 @@ export interface PrintMealTableRow {
   ingredients: string;
   amount: string;
   cookedMeals: string;
-  servedMeals: string;
-  studentCount: string;
+  servedMeals: string; // reserved count (kept key for data compatibility)
+  studentCount: string; // served count (kept key for data compatibility)
   costPerCooked: string;
-  costPerServed: string;
-  costPerStudent: string;
+  costPerServed: string; // cost per reserved (kept key for data compatibility)
+  costPerStudent: string; // cost per served (kept key for data compatibility)
 }
 
 export interface PrintMealSection {
-  key: 'breakfast' | 'lunch' | 'dinner';
+  key: MealSlotKeyPrint;
   title: string;
   totalAmountLabel: string;
   rows: PrintMealTableRow[];
@@ -56,8 +59,11 @@ export interface PrintReportInput {
   appTitle: string;
   periodTitle: string;
   ownerLabel: string;
-  summaryCards: Array<{ label: string; value: string; sub: string; extraLines?: string[] }>;
-  /** Daily & Admin reports: each meal prints in its own separate table with ingredients */
+  /** Optional filter: which meal slots to print */
+  visibleMeals?: MealSlotKeyPrint[];
+  /** Optional filter: which meal types (cooked / reserved / served) to print */
+  mealTypes?: MealTypeKey[];
+  /** Daily & Admin daily reports: each meal prints in its own separate table with ingredients */
   mealSections?: PrintMealSection[];
   /** Combined summary table (Monthly / Annual): controls whether ingredients appear */
   showIngredients?: boolean;
@@ -76,6 +82,23 @@ const APP_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64
   <rect x="19.5" y="44.2" width="25" height="2.4" rx="1.2" fill="#99F6E4"/>
   <rect x="24.5" y="48.8" width="15" height="2.2" rx="1.1" fill="#FFFFFF" fill-opacity="0.72"/>
 </svg>`;
+
+const ALL_MEALS: MealSlotKeyPrint[] = ['breakfast', 'lunch', 'dinner'];
+const ALL_TYPES: MealTypeKey[] = ['cooked', 'reserved', 'served'];
+
+function normalizeMeals(meals?: MealSlotKeyPrint[]): MealSlotKeyPrint[] {
+  if (!meals || meals.length === 0) return ALL_MEALS;
+  const set = new Set(meals);
+  const ordered = ALL_MEALS.filter((m) => set.has(m));
+  return ordered.length > 0 ? ordered : ALL_MEALS;
+}
+
+function normalizeTypes(types?: MealTypeKey[]): MealTypeKey[] {
+  if (!types || types.length === 0) return ALL_TYPES;
+  const set = new Set(types);
+  const ordered = ALL_TYPES.filter((t) => set.has(t));
+  return ordered.length > 0 ? ordered : ALL_TYPES;
+}
 
 function renderMealCell(
   amountText: string,
@@ -97,70 +120,126 @@ function renderMealCell(
   return `<div class="num bold">${escapeHtml(amountText)}</div>${costsHtml}${subHtml}${ingHtml}`;
 }
 
-function renderAvgCostsCell(row: PrintReportRow, isEn: boolean): string {
+function renderAvgCostsCell(row: PrintReportRow, activeTypes: MealTypeKey[], isEn: boolean): string {
   const lines: string[] = [];
-  if (row.avgCookedCost) {
+  if (activeTypes.includes('cooked') && row.avgCookedCost) {
     lines.push(
       `<div class="cost-line"><strong>${isEn ? 'Cooked:' : 'مطهية:'}</strong> <span class="num">${escapeHtml(row.avgCookedCost)}</span></div>`,
     );
   }
-  if (row.avgServedCost) {
+  if (activeTypes.includes('reserved') && row.avgReservedCost) {
     lines.push(
-      `<div class="cost-line"><strong>${isEn ? 'Served:' : 'مقدمة:'}</strong> <span class="num">${escapeHtml(row.avgServedCost)}</span></div>`,
+      `<div class="cost-line"><strong>${isEn ? 'Reserved:' : 'محجوزة:'}</strong> <span class="num">${escapeHtml(row.avgReservedCost)}</span></div>`,
     );
   }
-  lines.push(
-    `<div class="cost-line teal bold">${isEn ? 'Student:' : 'طالب:'} <span class="num">${escapeHtml(row.avgCost)}</span></div>`,
-  );
-  return lines.join('');
+  if (activeTypes.includes('served') && row.avgServedCost) {
+    lines.push(
+      `<div class="cost-line teal bold">${isEn ? 'Served:' : 'مقدمة:'} <span class="num">${escapeHtml(row.avgServedCost)}</span></div>`,
+    );
+  }
+  return lines.join('') || '—';
 }
 
 function renderCostCell(cost: string, highlight = false): string {
   return `<div class="num ${highlight ? 'bold teal' : 'bold'}">${escapeHtml(cost)}</div>`;
 }
 
+function getTypeMeta(type: MealTypeKey, isEn: boolean) {
+  if (type === 'cooked') {
+    return {
+      countLabel: isEn ? 'Cooked' : 'المطهية',
+      costLabel: isEn ? 'Cost / Cooked' : 'تكلفة المطهية',
+      getCount: (r: PrintMealTableRow) => r.cookedMeals,
+      getCost: (r: PrintMealTableRow) => r.costPerCooked,
+      highlight: false,
+    };
+  }
+  if (type === 'reserved') {
+    return {
+      countLabel: isEn ? 'Reserved' : 'المحجوزة',
+      costLabel: isEn ? 'Cost / Reserved' : 'تكلفة المحجوزة',
+      getCount: (r: PrintMealTableRow) => r.servedMeals,
+      getCost: (r: PrintMealTableRow) => r.costPerServed,
+      highlight: false,
+    };
+  }
+  return {
+    countLabel: isEn ? 'Served' : 'المقدمة',
+    costLabel: isEn ? 'Cost / Served' : 'تكلفة المقدمة',
+    getCount: (r: PrintMealTableRow) => r.studentCount,
+    getCost: (r: PrintMealTableRow) => r.costPerStudent,
+    highlight: true,
+  };
+}
+
 function renderSeparateMealSectionsHtml(
   sections: PrintMealSection[],
   input: PrintReportInput,
+  activeMeals: MealSlotKeyPrint[],
+  activeTypes: MealTypeKey[],
   isEn: boolean,
 ): string {
   const notesLabel = isEn ? 'Note' : 'ملاحظة';
   const emptyMsg = isEn ? 'No data recorded for this meal.' : 'لا توجد بيانات مسجلة لهذه الوجبة.';
 
-  return sections
+  const mealSet = new Set(activeMeals);
+  const filteredSections = sections.filter((s) => mealSet.has(s.key));
+  const typeMetas = activeTypes.map((t) => getTypeMeta(t, isEn));
+  const totalCols = 3 + typeMetas.length * 2;
+
+  const dateW = 13;
+  const amtW = 10;
+  const ingW = typeMetas.length === 1 ? 39 : typeMetas.length === 2 ? 30 : 23;
+  const remW = 100 - dateW - amtW - ingW;
+  const perTypeCountW = Number(((remW * 0.36) / typeMetas.length).toFixed(2));
+  const perTypeCostW = Number(((remW * 0.64) / typeMetas.length).toFixed(2));
+
+  return filteredSections
     .map((sec, idx) => {
       const bodyRows = sec.rows
         .map(
           (r) => `
           <tr>
-            <td class="m-date">
+            <td style="width:${dateW}%;">
               <div class="bold">${escapeHtml(r.label)}</div>
               ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
               ${r.notes ? `<div class="note-line"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
             </td>
-            <td class="m-ing">${escapeHtml(r.ingredients || '—')}</td>
-            <td class="m-amt num bold emerald">${escapeHtml(r.amount)}</td>
-            <td class="m-cnt num">${escapeHtml(r.cookedMeals)}</td>
-            <td class="m-cnt num">${escapeHtml(r.servedMeals)}</td>
-            <td class="m-cnt num">${escapeHtml(r.studentCount)}</td>
-            <td class="m-cost">${renderCostCell(r.costPerCooked)}</td>
-            <td class="m-cost">${renderCostCell(r.costPerServed)}</td>
-            <td class="m-cost">${renderCostCell(r.costPerStudent, true)}</td>
+            <td class="m-ing" style="width:${ingW}%;">${escapeHtml(r.ingredients || '—')}</td>
+            <td class="m-mid num bold emerald" style="width:${amtW}%;">${escapeHtml(r.amount)}</td>
+            ${typeMetas
+              .map(
+                (tm) =>
+                  `<td class="m-mid num" style="width:${perTypeCountW}%;">${escapeHtml(tm.getCount(r))}</td>`,
+              )
+              .join('')}
+            ${typeMetas
+              .map(
+                (tm) =>
+                  `<td class="m-mid" style="width:${perTypeCostW}%;">${renderCostCell(tm.getCost(r), tm.highlight)}</td>`,
+              )
+              .join('')}
           </tr>`,
         )
         .join('');
 
       const grandHtml = sec.grandRow
         ? `<tr class="grand">
-            <td class="m-date">${escapeHtml(sec.grandRow.label)}</td>
-            <td class="m-ing">—</td>
-            <td class="m-amt num emerald">${escapeHtml(sec.grandRow.amount)}</td>
-            <td class="m-cnt num">${escapeHtml(sec.grandRow.cookedMeals)}</td>
-            <td class="m-cnt num">${escapeHtml(sec.grandRow.servedMeals)}</td>
-            <td class="m-cnt num">${escapeHtml(sec.grandRow.studentCount)}</td>
-            <td class="m-cost">${renderCostCell(sec.grandRow.costPerCooked)}</td>
-            <td class="m-cost">${renderCostCell(sec.grandRow.costPerServed)}</td>
-            <td class="m-cost">${renderCostCell(sec.grandRow.costPerStudent, true)}</td>
+            <td style="width:${dateW}%;">${escapeHtml(sec.grandRow.label)}</td>
+            <td class="m-ing" style="width:${ingW}%;">—</td>
+            <td class="m-mid num emerald" style="width:${amtW}%;">${escapeHtml(sec.grandRow.amount)}</td>
+            ${typeMetas
+              .map(
+                (tm) =>
+                  `<td class="m-mid num" style="width:${perTypeCountW}%;">${escapeHtml(tm.getCount(sec.grandRow!))}</td>`,
+              )
+              .join('')}
+            ${typeMetas
+              .map(
+                (tm) =>
+                  `<td class="m-mid" style="width:${perTypeCostW}%;">${renderCostCell(tm.getCost(sec.grandRow!), tm.highlight)}</td>`,
+              )
+              .join('')}
           </tr>`
         : '';
 
@@ -179,19 +258,19 @@ function renderSeparateMealSectionsHtml(
         <table class="meal-table">
           <thead>
             <tr>
-              <th class="m-date">${isEn ? 'Date' : 'التاريخ'}</th>
-              <th class="m-ing">${isEn ? 'Meal Ingredients' : 'مكونات الوجبة'}</th>
-              <th class="m-amt">${isEn ? 'Amount' : 'المبلغ'}</th>
-              <th class="m-cnt">${isEn ? 'Cooked' : 'المطهية'}</th>
-              <th class="m-cnt">${isEn ? 'Served' : 'المقدمة'}</th>
-              <th class="m-cnt">${isEn ? 'Students' : 'الطلبة'}</th>
-              <th class="m-cost">${isEn ? 'Cost / Cooked' : 'تكلفة المطهية'}</th>
-              <th class="m-cost">${isEn ? 'Cost / Served' : 'تكلفة المقدمة'}</th>
-              <th class="m-cost">${isEn ? 'Cost / Student' : 'تكلفة الطالب'}</th>
+              <th style="width:${dateW}%;">${isEn ? 'Date' : 'التاريخ'}</th>
+              <th style="width:${ingW}%;">${isEn ? 'Meal Ingredients' : 'مكونات الوجبة'}</th>
+              <th style="width:${amtW}%;">${isEn ? 'Amount' : 'المبلغ'}</th>
+              ${typeMetas
+                .map((tm) => `<th style="width:${perTypeCountW}%;">${escapeHtml(tm.countLabel)}</th>`)
+                .join('')}
+              ${typeMetas
+                .map((tm) => `<th style="width:${perTypeCostW}%;">${escapeHtml(tm.costLabel)}</th>`)
+                .join('')}
             </tr>
           </thead>
           <tbody>
-            ${bodyRows || `<tr><td colspan="9" style="text-align:center;padding:18px;color:#64748B;">${emptyMsg}</td></tr>`}
+            ${bodyRows || `<tr><td colspan="${totalCols}" style="text-align:center;padding:18px;color:#64748B;">${emptyMsg}</td></tr>`}
             ${grandHtml}
           </tbody>
         </table>
@@ -200,37 +279,74 @@ function renderSeparateMealSectionsHtml(
     .join('');
 }
 
-function renderCombinedTableHtml(input: PrintReportInput, isEn: boolean): string {
+function renderCombinedTableHtml(
+  input: PrintReportInput,
+  activeMeals: MealSlotKeyPrint[],
+  activeTypes: MealTypeKey[],
+  isEn: boolean,
+): string {
   const showIngredients = Boolean(input.showIngredients);
   const ingredientsLabel = isEn ? 'Ingredients' : 'المكونات';
   const notesLabel = isEn ? 'Note' : 'ملاحظة';
+
+  const periodW = 14;
+  const totalW = 12;
+  const avgW = 14;
+  const mealW = Number(((100 - periodW - totalW - avgW) / activeMeals.length).toFixed(2));
+  const totalCols = 3 + activeMeals.length;
+
+  const getMealHeader = (m: MealSlotKeyPrint) =>
+    m === 'breakfast'
+      ? isEn
+        ? 'Breakfast'
+        : 'فطور الصباح'
+      : m === 'lunch'
+        ? isEn
+          ? 'Lunch'
+          : 'وجبة الغداء'
+        : isEn
+          ? 'Dinner'
+          : 'وجبة العشاء';
+
+  const getMealCellData = (r: PrintReportRow, m: MealSlotKeyPrint) =>
+    m === 'breakfast'
+      ? { text: r.breakfastText, sub: r.breakfastSub, costs: r.breakfastCosts, ing: r.breakfastIngredients }
+      : m === 'lunch'
+        ? { text: r.lunchText, sub: r.lunchSub, costs: r.lunchCosts, ing: r.lunchIngredients }
+        : { text: r.dinnerText, sub: r.dinnerSub, costs: r.dinnerCosts, ing: r.dinnerIngredients };
 
   const bodyRows = input.rows
     .map(
       (r) => `
       <tr>
-        <td class="period-col">
+        <td style="width:${periodW}%;">
           <div class="bold">${escapeHtml(r.label)}</div>
           ${r.subLabel ? `<div class="sub">${escapeHtml(r.subLabel)}</div>` : ''}
           ${r.notes ? `<div class="ingredients"><strong>${escapeHtml(notesLabel)}:</strong> ${escapeHtml(r.notes)}</div>` : ''}
         </td>
-        <td class="meal-col">${renderMealCell(r.breakfastText, r.breakfastSub, r.breakfastCosts, r.breakfastIngredients, ingredientsLabel, showIngredients)}</td>
-        <td class="meal-col">${renderMealCell(r.lunchText, r.lunchSub, r.lunchCosts, r.lunchIngredients, ingredientsLabel, showIngredients)}</td>
-        <td class="meal-col">${renderMealCell(r.dinnerText, r.dinnerSub, r.dinnerCosts, r.dinnerIngredients, ingredientsLabel, showIngredients)}</td>
-        <td class="num bold emerald total-col">${escapeHtml(r.totalAmount)}</td>
-        <td class="avg-col">${renderAvgCostsCell(r, isEn)}</td>
+        ${activeMeals
+          .map((m) => {
+            const cell = getMealCellData(r, m);
+            return `<td style="width:${mealW}%;">${renderMealCell(cell.text, cell.sub, cell.costs, cell.ing, ingredientsLabel, showIngredients)}</td>`;
+          })
+          .join('')}
+        <td class="num bold emerald m-mid" style="width:${totalW}%;">${escapeHtml(r.totalAmount)}</td>
+        <td class="m-mid" style="width:${avgW}%;">${renderAvgCostsCell(r, activeTypes, isEn)}</td>
       </tr>`,
     )
     .join('');
 
   const grandHtml = input.grandRow
     ? `<tr class="grand">
-        <td>${escapeHtml(input.grandRow.label)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.breakfastText, input.grandRow.breakfastSub, input.grandRow.breakfastCosts, undefined, ingredientsLabel, false)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.lunchText, input.grandRow.lunchSub, input.grandRow.lunchCosts, undefined, ingredientsLabel, false)}</td>
-        <td class="meal-col">${renderMealCell(input.grandRow.dinnerText, input.grandRow.dinnerSub, input.grandRow.dinnerCosts, undefined, ingredientsLabel, false)}</td>
-        <td class="num emerald total-col">${escapeHtml(input.grandRow.totalAmount)}</td>
-        <td class="avg-col">${renderAvgCostsCell(input.grandRow, isEn)}</td>
+        <td style="width:${periodW}%;">${escapeHtml(input.grandRow.label)}</td>
+        ${activeMeals
+          .map((m) => {
+            const cell = getMealCellData(input.grandRow!, m);
+            return `<td style="width:${mealW}%;">${renderMealCell(cell.text, cell.sub, cell.costs, undefined, ingredientsLabel, false)}</td>`;
+          })
+          .join('')}
+        <td class="num emerald m-mid" style="width:${totalW}%;">${escapeHtml(input.grandRow.totalAmount)}</td>
+        <td class="m-mid" style="width:${avgW}%;">${renderAvgCostsCell(input.grandRow, activeTypes, isEn)}</td>
       </tr>`
     : '';
 
@@ -238,16 +354,16 @@ function renderCombinedTableHtml(input: PrintReportInput, isEn: boolean): string
   <table>
     <thead>
       <tr>
-        <th class="period-col">${isEn ? 'Period' : 'الفترة'}</th>
-        <th class="meal-col">${isEn ? 'Breakfast' : 'فطور الصباح'}</th>
-        <th class="meal-col">${isEn ? 'Lunch' : 'وجبة الغداء'}</th>
-        <th class="meal-col">${isEn ? 'Dinner' : 'وجبة العشاء'}</th>
-        <th class="total-col">${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
-        <th class="avg-col">${isEn ? 'Avg. Costs' : 'متوسط التكلفة'}</th>
+        <th style="width:${periodW}%;">${isEn ? 'Period' : 'الفترة'}</th>
+        ${activeMeals
+          .map((m) => `<th style="width:${mealW}%;">${escapeHtml(getMealHeader(m))}</th>`)
+          .join('')}
+        <th style="width:${totalW}%;">${isEn ? 'Total Amount' : 'إجمالي المبلغ'}</th>
+        <th style="width:${avgW}%;">${isEn ? 'Avg. Costs' : 'متوسط التكلفة'}</th>
       </tr>
     </thead>
     <tbody>
-      ${bodyRows || `<tr><td colspan="6" style="text-align:center;padding:20px;color:#64748B;">${isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}</td></tr>`}
+      ${bodyRows || `<tr><td colspan="${totalCols}" style="text-align:center;padding:20px;color:#64748B;">${isEn ? 'No data recorded for this period.' : 'لا توجد بيانات مسجلة ضمن هذه الفترة.'}</td></tr>`}
       ${grandHtml}
     </tbody>
   </table>`;
@@ -258,6 +374,8 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   const dir = isEn ? 'ltr' : 'rtl';
   const align = isEn ? 'left' : 'right';
   const oppositeAlign = isEn ? 'right' : 'left';
+  const activeMeals = normalizeMeals(input.visibleMeals);
+  const activeTypes = normalizeTypes(input.mealTypes);
   const hasSeparateMeals = Boolean(input.mealSections && input.mealSections.length > 0);
 
   const now = new Date();
@@ -273,33 +391,9 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     hour12: false,
   });
 
-  const summaryHtml = input.summaryCards
-    .map((c) => {
-      const extras =
-        c.extraLines && c.extraLines.length > 0
-          ? c.extraLines.map((line) => `<div class="card-sub">${escapeHtml(line)}</div>`).join('')
-          : '';
-      return `
-      <div class="card">
-        <div class="card-label">${escapeHtml(c.label)}</div>
-        <div class="card-val">${escapeHtml(c.value)}</div>
-        <div class="card-sub">${escapeHtml(c.sub)}</div>
-        ${extras}
-      </div>`;
-    })
-    .join('');
-
   const contentHtml = hasSeparateMeals
-    ? renderSeparateMealSectionsHtml(input.mealSections!, input, isEn)
-    : renderCombinedTableHtml(input, isEn);
-
-  const subtitleText = hasSeparateMeals
-    ? isEn
-      ? 'Daily official report — separate table per meal with ingredients and cost breakdown'
-      : 'تقرير يومي رسمي — جدول مستقل لكل وجبة مع المكونات وتقسيم المبلغ'
-    : isEn
-      ? 'Official report of cooked, served & per-student meal costs'
-      : 'تقرير رسمي لتكلفة الوجبات المطهية والمقدمة وحصة الطالب الواحد';
+    ? renderSeparateMealSectionsHtml(input.mealSections!, input, activeMeals, activeTypes, isEn)
+    : renderCombinedTableHtml(input, activeMeals, activeTypes, isEn);
 
   return `<!doctype html>
 <html lang="${isEn ? 'en' : 'ar'}" dir="${dir}">
@@ -330,28 +424,12 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       align-items: center;
       gap: 12px;
     }
-    .brand-title { font-size: 17px; font-weight: 800; color: #0F172A; margin: 0; }
-    .brand-sub { font-size: 11px; color: #475569; margin: 2px 0 0; }
+    .brand-title { font-size: 18px; font-weight: 800; color: #0F172A; margin: 0; }
     .meta { text-align: ${oppositeAlign}; font-size: 10.5px; color: #334155; line-height: 1.6; }
     .meta strong { color: #0F172A; }
     .title-block { margin-bottom: 12px; }
     .title-block h1 { font-size: 16px; margin: 0 0 3px; color: #0F766E; }
     .title-block p { font-size: 11px; color: #475569; margin: 0; }
-    .cards {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .card {
-      border: 1px solid #CBD5E1;
-      border-radius: 8px;
-      padding: 9px 11px;
-      background: #F8FAFC;
-    }
-    .card-label { font-size: 10.5px; color: #475569; font-weight: 700; }
-    .card-val { font-size: 14px; font-weight: 800; color: #0F172A; margin-top: 3px; direction: ltr; text-align: ${align}; }
-    .card-sub { font-size: 9.5px; color: #475569; margin-top: 2px; line-height: 1.35; }
     .meal-section { margin-top: 16px; }
     .meal-section-header {
       display: flex;
@@ -391,17 +469,8 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
       vertical-align: middle;
     }
     tr { page-break-inside: avoid; break-inside: avoid; }
-    /* Combined summary table (Monthly / Annual) */
-    .period-col { width: 14%; }
-    .meal-col { width: 20%; }
-    .total-col { width: 12%; vertical-align: middle; }
-    .avg-col { width: 14%; vertical-align: middle; }
-    /* Separate daily meal tables */
-    .m-date { width: 13%; }
-    .m-ing { width: 23%; white-space: normal; line-height: 1.4; }
-    .m-amt { width: 10%; vertical-align: middle; }
-    .m-cnt { width: 6.5%; vertical-align: middle; }
-    .m-cost { width: 11.5%; vertical-align: middle; }
+    .m-ing { white-space: normal; line-height: 1.4; }
+    .m-mid { vertical-align: middle; }
     .num { direction: ltr; unicode-bidi: isolate; text-align: ${align}; font-variant-numeric: tabular-nums; }
     .sub { font-size: 8.8px; color: #64748B; margin-top: 2px; }
     .note-line { font-size: 8.5px; color: #475569; margin-top: 3px; padding-top: 2px; border-top: 1px dashed #CBD5E1; }
@@ -472,10 +541,7 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
   <div class="header">
     <div class="brand">
       ${APP_LOGO_SVG}
-      <div>
-        <div class="brand-title">${escapeHtml(input.appTitle)}</div>
-        <div class="brand-sub">${subtitleText}</div>
-      </div>
+      <div class="brand-title">${escapeHtml(input.appTitle)}</div>
     </div>
     <div class="meta">
       <div><strong>${isEn ? 'Print date:' : 'تاريخ الطباعة:'}</strong> ${escapeHtml(printDate)}</div>
@@ -487,8 +553,6 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     <h1>${escapeHtml(input.periodTitle)}</h1>
     <p>${isEn ? 'Responsible / Unit:' : 'المسؤول / الوحدة:'} ${escapeHtml(input.ownerLabel)}</p>
   </div>
-
-  <div class="cards">${summaryHtml}</div>
 
   ${contentHtml}
 

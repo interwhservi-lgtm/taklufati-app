@@ -26,7 +26,9 @@ export function AuthScreen({
   const brandName = getBrandName(lang);
   const [mode, setMode] = useState<'setup' | 'login'>(needsSetup ? 'setup' : 'login');
   const [fullName, setFullName] = useState('');
-  const [customTitle, setCustomTitle] = useState(appTitle || 'تكلفتي — حساب تكلفة الوجبات والتقارير');
+  const [customTitle, setCustomTitle] = useState(
+    !appTitle || appTitle === 'تكلفتي — حساب تكلفة الوجبات والتقارير' ? 'تكلفتي' : appTitle,
+  );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -330,8 +332,8 @@ export function AuthScreen({
         <div className="absolute bottom-0 inset-x-0 p-12 text-white">
           <h2 className="font-display text-3xl font-bold leading-snug max-w-lg text-balance">
             {tr(
-              'حساب دقيق لتكلفة الوجبات المقدمة ونصيب الطالب الواحد مع تقارير يومية وشهرية وسنوية',
-              'Accurate meal cost tracking and per-student calculation with daily, monthly, and annual reports',
+              'حساب دقيق لتكلفة الوجبات المطهية والمحجوزة والمقدمة مع تقارير يومية وشهرية وسنوية',
+              'Accurate cost tracking for cooked, reserved, and served meals with daily, monthly, and annual reports',
             )}
           </h2>
           <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-2 gap-6 max-w-lg text-xs">

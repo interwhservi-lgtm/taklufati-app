@@ -236,7 +236,7 @@ export function MealEntryView({
             {currentUser.unitName} · {getRoleLabel(currentUser.role, lang)} ({currentUser.fullName})
           </p>
           <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
-            {tr('تسجيل وحساب تكلفة الوجبات', 'Meal Entry & Cost Calculation')}
+            {tr('تسجيل الوجبات اليومية', 'Daily Meal Entry')}
           </h1>
         </div>
         {!showForm && (
@@ -261,7 +261,7 @@ export function MealEntryView({
             {formatMoney(quickStats.todayAmount, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            {tr('عدد الطلبة اليوم:', "Today's students:")} {quickStats.todayStudents.toLocaleString('en-US')}
+            {tr('الوجبات المقدمة اليوم:', "Today's served meals:")} {quickStats.todayStudents.toLocaleString('en-US')}
           </p>
         </div>
 
@@ -273,19 +273,19 @@ export function MealEntryView({
             {formatMoney(quickStats.monthAmount, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            {tr('الوجبات المقدمة:', 'Served meals:')} {quickStats.monthServed.toLocaleString('en-US')}
+            {tr('الوجبات المحجوزة:', 'Reserved meals:')} {quickStats.monthServed.toLocaleString('en-US')}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {tr('متوسط تكلفة الطالب الواحد (الشهر)', 'Avg. Cost / Student (Month)')}
+            {tr('متوسط تكلفة الوجبة المقدمة (الشهر)', 'Avg. Cost / Served Meal (Month)')}
           </p>
           <p className={`mt-2 font-num text-2xl font-semibold text-teal-700 dark:text-teal-400 ${alignClass}`}>
             {formatMoney(quickStats.monthAvgPerStudent, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-            {tr('إجمالي الطلبة المسجلين:', 'Total students:')} {quickStats.monthStudents.toLocaleString('en-US')}
+            {tr('إجمالي الوجبات المقدمة:', 'Total served meals:')} {quickStats.monthStudents.toLocaleString('en-US')}
           </p>
         </div>
       </section>
@@ -311,8 +311,8 @@ export function MealEntryView({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {tr(
-                  'أدخل لكل وجبة: المطهية، المقدمة، عدد الطلبة، المبلغ، ومكونات الوجبة — وتُحسب تلقائياً تكلفة الوجبة المطهية، المقدمة، والطالب الواحد.',
-                  'Enter cooked, served, students, amount, and ingredients per meal — cooked, served, and per-student costs calculate automatically.',
+                  'أدخل لكل وجبة: المطهية، المحجوزة، المقدمة، المبلغ، ومكونات الوجبة.',
+                  'Enter cooked, reserved, served, amount, and ingredients for each meal.',
                 )}
               </p>
             </div>
@@ -417,7 +417,7 @@ export function MealEntryView({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        {tr('الوجبات المقدمة', 'Served Meals')}
+                        {tr('الوجبات المحجوزة', 'Reserved Meals')}
                       </label>
                       <input
                         type="number"
@@ -432,7 +432,7 @@ export function MealEntryView({
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        {tr('عدد الطلبة', 'Students')}
+                        {tr('الوجبات المقدمة', 'Served Meals')}
                       </label>
                       <input
                         type="number"
@@ -482,7 +482,7 @@ export function MealEntryView({
                     />
                   </div>
 
-                  {/* Live Cost Breakdown (Cooked / Served / Student) */}
+                  {/* Live Cost Breakdown (Cooked / Reserved / Served) */}
                   <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="text-slate-600 dark:text-slate-400">
@@ -495,7 +495,7 @@ export function MealEntryView({
 
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="text-slate-600 dark:text-slate-400">
-                        {tr('تكلفة الوجبة المقدمة', 'Cost per served meal')}
+                        {tr('تكلفة الوجبة المحجوزة', 'Cost per reserved meal')}
                       </span>
                       <span className="font-num font-semibold text-slate-900 dark:text-slate-100">
                         {formatMoney(calc.costPerServed, currency)}
@@ -504,7 +504,7 @@ export function MealEntryView({
 
                     <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-slate-200 dark:border-slate-800">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {tr('تكلفة الطالب الواحد', 'Cost per student')}
+                        {tr('تكلفة الوجبة المقدمة', 'Cost per served meal')}
                       </span>
                       <span className="font-num text-base font-bold text-teal-700 dark:text-teal-400">
                         {formatMoney(calc.costPerStudent, currency)}
@@ -520,13 +520,13 @@ export function MealEntryView({
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-xs">
               <div>
-                <p className="text-slate-500">{tr('إجمالي المطهية / المقدمة', 'Total Cooked / Served')}</p>
+                <p className="text-slate-500">{tr('إجمالي المطهية / المحجوزة', 'Total Cooked / Reserved')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                   {liveTotals.totalCooked} / {liveTotals.totalServed}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">{tr('إجمالي الطلبة', 'Total Students')}</p>
+                <p className="text-slate-500">{tr('إجمالي المقدمة', 'Total Served')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                   {liveTotals.totalStudents}
                 </p>
@@ -544,13 +544,13 @@ export function MealEntryView({
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">{tr('متوسط الوجبة المقدمة', 'Avg. / Served')}</p>
+                <p className="text-slate-500">{tr('متوسط الوجبة المحجوزة', 'Avg. / Reserved')}</p>
                 <p className="font-num text-sm font-bold text-slate-900 dark:text-white mt-0.5">
                   {formatMoney(liveTotals.avgCostPerServed, currency)}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500">{tr('متوسط تكلفة الطالب', 'Avg. Cost / Student')}</p>
+                <p className="text-slate-500">{tr('متوسط الوجبة المقدمة', 'Avg. / Served')}</p>
                 <p className="font-num text-base font-bold text-teal-700 dark:text-teal-400 mt-0.5">
                   {formatMoney(liveTotals.avgCostPerStudent, currency)}
                 </p>
@@ -640,19 +640,19 @@ export function MealEntryView({
                           </span>
                         </p>
                         <p>
-                          {tr('مقدمة:', 'Served:')}{' '}
+                          {tr('محجوزة:', 'Reserved:')}{' '}
                           <span className="font-num font-medium text-slate-800 dark:text-slate-200">
                             {formatMoney(meal.costPerServed, currency)}
                           </span>
                         </p>
                         <p>
-                          {tr('طالب:', 'Student:')}{' '}
+                          {tr('مقدمة:', 'Served:')}{' '}
                           <span className="font-num font-semibold text-teal-700 dark:text-teal-400">
                             {formatMoney(meal.costPerStudent, currency)}
                           </span>
                         </p>
                         <p className="text-[10.5px] text-slate-500">
-                          {meal.servedMeals}/{meal.cookedMeals} · {meal.studentCount} {tr('طالب', 'students')}
+                          {tr('محجوزة/مطهية:', 'R/C:')} {meal.servedMeals}/{meal.cookedMeals} · {tr('مقدمة:', 'S:')} {meal.studentCount}
                         </p>
                       </div>
                       {meal.ingredients && (
@@ -677,13 +677,13 @@ export function MealEntryView({
                         </span>
                       </p>
                       <p className="text-slate-600 dark:text-slate-400">
-                        {tr('مقدمة:', 'Served:')}{' '}
+                        {tr('محجوزة:', 'Reserved:')}{' '}
                         <span className="font-num font-medium text-slate-800 dark:text-slate-200">
                           {formatMoney(r.avgCostPerServed, currency)}
                         </span>
                       </p>
                       <p className="font-bold text-teal-700 dark:text-teal-400">
-                        {tr('طالب:', 'Student:')}{' '}
+                        {tr('مقدمة:', 'Served:')}{' '}
                         <span className="font-num">{formatMoney(r.avgCostPerStudent, currency)}</span>
                       </p>
                     </div>

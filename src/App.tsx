@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Calculator,
+  Home,
   KeyRound,
   LogOut,
+  Menu,
   MessageCircle,
   Moon,
   RefreshCw,
   Shield,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   computeMealEntry,
@@ -41,7 +44,7 @@ import {
 } from './lib/i18n.tsx';
 import { OfflineIndicator, useOnlineStatus } from './lib/usePWAInstall.tsx';
 
-type ActiveTab = 'meals' | 'reports' | 'admin' | 'contact';
+type ActiveTab = 'home' | 'meals' | 'reports' | 'admin' | 'contact';
 
 interface OfflineQueueOp {
   id: string;
@@ -88,7 +91,8 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<UserPublic | null>(null);
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('meals');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reportToEdit, setReportToEdit] = useState<DailyReport | null>(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [pendingOps, setPendingOps] = useState<OfflineQueueOp[]>(() => loadQueue());
@@ -147,7 +151,7 @@ export default function App() {
 
     async function bootstrapSession() {
       let needsSetup = false;
-      let appTitle = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
+      let appTitle = 'تكلفتي';
 
       try {
         const statusRes = await fetch('/api/auth/status', { credentials: 'same-origin' });
@@ -616,7 +620,8 @@ export default function App() {
     setCurrentUser(user);
     applyWorkspace(ws);
     setAuthStatus((prev) => ({ ...prev, needsSetup: false, appTitle: ws.settings.appTitle }));
-    setActiveTab('meals');
+    setActiveTab('home');
+    setSidebarOpen(false);
     notify(`مرحباً ${user.fullName}`, 'ok');
   };
 
@@ -638,7 +643,8 @@ export default function App() {
     setIsAuthenticated(false);
     setCurrentUser(null);
     setWorkspace(null);
-    setActiveTab('meals');
+    setActiveTab('home');
+    setSidebarOpen(false);
     setReportToEdit(null);
     try {
       localStorage.removeItem(OFFLINE_CACHE_KEY);
@@ -652,7 +658,7 @@ export default function App() {
         setAuthStatus({
           loading: false,
           needsSetup: Boolean(data.needsSetup),
-          appTitle: data.appTitle ?? 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+          appTitle: data.appTitle ?? 'تكلفتي',
         });
       }
     } catch {
@@ -697,109 +703,161 @@ export default function App() {
   const roleLabel = getRoleLabel(currentUser.role, lang);
 
   // Admin panel tab is STRICTLY excluded for storekeepers and department heads
-  const navItems: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof Calculator }> = [
-    { id: 'meals', label: tr('الوجبات اليومية', 'Daily Meals'), shortLabel: tr('الوجبات', 'Meals'), icon: Calculator },
-    { id: 'reports', label: tr('التقارير', 'Reports'), shortLabel: tr('التقارير', 'Reports'), icon: BarChart3 },
+  const navItems: Array<{ id: ActiveTab; label: string; icon: typeof Calculator }> = [
+    { id: 'home', label: tr('الرئيسية', 'Home'), icon: Home },
+    { id: 'meals', label: tr('الوجبات اليومية', 'Daily Meals'), icon: Calculator },
+    { id: 'reports', label: tr('التقارير', 'Reports'), icon: BarChart3 },
     ...(isAdmin
-      ? [{ id: 'admin' as const, label: tr('لوحة المدير', 'Admin Panel'), shortLabel: tr('المدير', 'Admin'), icon: Shield }]
+      ? [{ id: 'admin' as const, label: tr('لوحة المدير', 'Admin Panel'), icon: Shield }]
       : []),
-    { id: 'contact', label: tr('تواصل معي', 'Contact'), shortLabel: tr('تواصل', 'Contact'), icon: MessageCircle },
+    { id: 'contact', label: tr('تواصل معي', 'Contact'), icon: MessageCircle },
   ];
 
+  const handleSelectTab = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    setSidebarOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 flex">
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden md:flex md:w-64 md:flex-col border-e border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 sticky top-0 h-screen">
-        <div className="px-5 py-5 flex items-center gap-3 border-b border-slate-100 dark:border-slate-800">
-          <BrandLogo size={38} />
-          <div className="min-w-0">
-            <p className="font-display text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
-              {brandName}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {roleLabel}
-            </p>
-          </div>
-        </div>
-
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
+    <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 flex flex-col">
+      {/* Hidden Collapsible Side Drawer (Desktop & Mobile) */}
+      {sidebarOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={tr('القائمة الجانبية', 'Side navigation menu')}
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-[1px]"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col bg-white dark:bg-slate-900 border-e border-slate-200 dark:border-slate-800 shadow-2xl h-full">
+            <div className="px-5 py-4 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-3 min-w-0">
+                <BrandLogo size={38} />
+                <div className="min-w-0">
+                  <p className="font-display text-lg font-bold text-slate-900 dark:text-white leading-tight truncate">
+                    {brandName}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {roleLabel}
+                  </p>
+                </div>
+              </div>
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] ${
-                  active
-                    ? 'bg-teal-700/10 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                onClick={() => setSidebarOpen(false)}
+                aria-label={tr('إغلاق القائمة', 'Close menu')}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" />
-                <span>{item.label}</span>
+                <X className="h-5 w-5" />
               </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-          {pendingOps.length > 0 && (
-            <button
-              type="button"
-              onClick={() => void flushOfflineQueue()}
-              disabled={syncing || !isOnline}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 min-h-[40px]"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              <span>{tr(`مزامنة (${pendingOps.length})`, `Sync (${pendingOps.length})`)}</span>
-            </button>
-          )}
-          <div className="flex items-center justify-between gap-2 px-2 py-2">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{currentUser.fullName}</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{currentUser.unitName}</p>
             </div>
+
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectTab(item.id)}
+                    className={`w-full flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] ${
+                      active
+                        ? 'bg-teal-700/10 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300 font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              {pendingOps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void flushOfflineQueue()}
+                  disabled={syncing || !isOnline}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 min-h-[40px]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  <span>{tr(`مزامنة (${pendingOps.length})`, `Sync (${pendingOps.length})`)}</span>
+                </button>
+              )}
+              <div className="px-2 py-1.5">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{currentUser.fullName}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{currentUser.unitName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setShowPasswordModal(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
+              >
+                <KeyRound className="h-4 w-4" />
+                <span>{tr('تغيير كلمة المرور', 'Change Password')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>{tr('تسجيل الخروج', 'Sign Out')}</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Sticky Header (Menu toggle + Brand + Date + Lang + Dark Mode + Logout) */}
+      <header className="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-              aria-label={tr('تبديل المظهر', 'Toggle theme')}
+              onClick={() => setSidebarOpen(true)}
+              aria-label={tr('فتح القائمة', 'Open menu')}
+              title={tr('فتح القائمة', 'Open menu')}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-w-[38px] min-h-[38px] shrink-0"
             >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              <Menu className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectTab('home')}
+              className="flex items-center gap-2 min-w-0 hover:opacity-85 transition-opacity"
+            >
+              <BrandLogo size={30} />
+              <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
+                {displayTitle}
+              </span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowPasswordModal(true)}
-            className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
-          >
-            <KeyRound className="h-4 w-4" />
-            <span>{tr('تغيير كلمة المرور', 'Change Password')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
-          >
-            <LogOut className="h-4 w-4" />
-            <span>{tr('تسجيل الخروج', 'Sign Out')}</span>
-          </button>
-        </div>
-      </aside>
 
-      {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="no-print hidden md:flex sticky top-0 z-20 h-14 px-6 lg:px-8 items-center justify-between gap-4 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-              {displayTitle}
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <LiveDateTime variant="bar" />
-            <LanguageToggle />
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden md:flex items-center">
+              <LiveDateTime variant="bar" />
+            </div>
+            {pendingOps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void flushOfflineQueue()}
+                disabled={syncing || !isOnline}
+                className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 p-2 text-amber-700 dark:text-amber-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                aria-label={tr('مزامنة التقارير', 'Sync reports')}
+              >
+                <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <LanguageToggle compact />
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -817,164 +875,108 @@ export default function App() {
             >
               {darkMode ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4 text-slate-600" />}
             </button>
-          </div>
-        </header>
-
-        <header className="no-print md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-          <div className="h-12 px-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <BrandLogo size={26} />
-              <span className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap truncate">
-                {brandName} · {roleLabel}
-              </span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {pendingOps.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void flushOfflineQueue()}
-                  className="rounded-lg p-2 text-amber-600 min-w-[36px] min-h-[36px] flex items-center justify-center"
-                  aria-label={tr('مزامنة التقارير', 'Sync reports')}
-                >
-                  <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-                </button>
-              )}
-              <LanguageToggle compact className="min-w-0 px-1.5 min-h-[34px]" />
-              <button
-                type="button"
-                onClick={() => setShowPasswordModal(true)}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
-                aria-label={tr('تغيير كلمة المرور', 'Change password')}
-              >
-                <KeyRound className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
-                aria-label={tr('تبديل المظهر', 'Toggle theme')}
-              >
-                {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                className="rounded-lg p-2 text-slate-600 dark:text-slate-300 min-w-[36px] min-h-[36px] flex items-center justify-center"
-                aria-label={tr('تسجيل الخروج', 'Sign out')}
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <div className="px-4 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50">
-            <LiveDateTime variant="compact" />
-          </div>
-        </header>
-
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
-          <AppUpdateBanner
-            latestUpdate={workspace.latestUpdate ?? null}
-            hasSwUpdate={hasSwUpdate}
-            isNewAnnouncement={Boolean(
-              workspace.latestUpdate &&
-                workspace.latestUpdate.version !== seenUpdateVersion &&
-                workspace.latestUpdate.version !== dismissedUpdateVersion,
-            )}
-            updating={applyingUpdate}
-            onUpdateClick={() => void handleTriggerUpdate()}
-            onDismiss={
-              workspace.latestUpdate
-                ? () => setDismissedUpdateVersion(workspace.latestUpdate!.version)
-                : undefined
-            }
-          />
-
-          {activeTab === 'meals' && (
-            <MealEntryView
-              reports={workspace.reports}
-              users={workspace.users}
-              currentUser={currentUser}
-              currency={displayCurrency}
-              initialEditReport={reportToEdit}
-              onClearInitialEditReport={() => setReportToEdit(null)}
-              onSaveReport={handleSaveReport}
-              onDeleteReport={handleDeleteReport}
-            />
-          )}
-
-          {activeTab === 'reports' && (
-            <ReportsView
-              reports={workspace.reports}
-              users={workspace.users}
-              currentUser={currentUser}
-              appTitle={displayTitle}
-              currency={displayCurrency}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'admin' && isAdmin && (
-            <AdminView
-              users={workspace.users}
-              reports={workspace.reports}
-              settings={workspace.settings}
-              appTitle={displayTitle}
-              latestUpdate={workspace.latestUpdate ?? null}
-              cloudProvider={workspace.cloudProvider}
-              cloudSync={workspace.cloudSync}
-              currentUser={currentUser}
-              authFetch={authFetch}
-              onWorkspaceUpdated={applyWorkspace}
-              onEditUserReport={(rep) => {
-                setReportToEdit(rep);
-                setActiveTab('meals');
-              }}
-              onDeleteReport={handleDeleteReport}
-              onNotify={notify}
-            />
-          )}
-
-          {activeTab === 'contact' && (
-            <ContactView
-              appTitle={displayTitle}
-              socialLinks={workspace.settings.socialLinks}
-              isAdmin={isAdmin}
-              onOpenAdminSettings={isAdmin ? () => setActiveTab('admin') : undefined}
-            />
-          )}
-        </main>
-      </div>
-
-      {/* Mobile Bottom Nav */}
-      <nav
-        className={`no-print md:hidden fixed bottom-0 inset-x-0 z-30 h-14 pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid items-center ${
-          navItems.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
-        }`}
-        aria-label={tr('التنقل الرئيسي', 'Primary navigation')}
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
             <button
-              key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 h-full transition-colors ${
-                active ? 'text-teal-700 dark:text-teal-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
-              }`}
+              onClick={() => void handleLogout()}
+              aria-label={tr('تسجيل الخروج', 'Sign out')}
+              title={tr('تسجيل الخروج', 'Sign out')}
+              className="hidden sm:inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors min-w-[36px] min-h-[36px]"
             >
-              <Icon className="h-[19px] w-[19px]" />
-              <span className="text-[10px] whitespace-nowrap">{item.shortLabel}</span>
+              <LogOut className="h-4 w-4" />
             </button>
-          );
-        })}
-      </nav>
+          </div>
+        </div>
+        <div className="md:hidden px-4 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50">
+          <LiveDateTime variant="compact" />
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col">
+        <AppUpdateBanner
+          latestUpdate={workspace.latestUpdate ?? null}
+          hasSwUpdate={hasSwUpdate}
+          isNewAnnouncement={Boolean(
+            workspace.latestUpdate &&
+              workspace.latestUpdate.version !== seenUpdateVersion &&
+              workspace.latestUpdate.version !== dismissedUpdateVersion,
+          )}
+          updating={applyingUpdate}
+          onUpdateClick={() => void handleTriggerUpdate()}
+          onDismiss={
+            workspace.latestUpdate
+              ? () => setDismissedUpdateVersion(workspace.latestUpdate!.version)
+              : undefined
+          }
+        />
+
+        {activeTab === 'home' && (
+          <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] select-none py-10">
+            <BrandLogo size={168} className="drop-shadow-sm" />
+            <h1 className="mt-6 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+              {brandName}
+            </h1>
+          </div>
+        )}
+
+        {activeTab === 'meals' && (
+          <MealEntryView
+            reports={workspace.reports}
+            users={workspace.users}
+            currentUser={currentUser}
+            currency={displayCurrency}
+            initialEditReport={reportToEdit}
+            onClearInitialEditReport={() => setReportToEdit(null)}
+            onSaveReport={handleSaveReport}
+            onDeleteReport={handleDeleteReport}
+          />
+        )}
+
+        {activeTab === 'reports' && (
+          <ReportsView
+            reports={workspace.reports}
+            users={workspace.users}
+            currentUser={currentUser}
+            appTitle={displayTitle}
+            currency={displayCurrency}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'admin' && isAdmin && (
+          <AdminView
+            users={workspace.users}
+            reports={workspace.reports}
+            settings={workspace.settings}
+            appTitle={displayTitle}
+            latestUpdate={workspace.latestUpdate ?? null}
+            cloudProvider={workspace.cloudProvider}
+            cloudSync={workspace.cloudSync}
+            currentUser={currentUser}
+            authFetch={authFetch}
+            onWorkspaceUpdated={applyWorkspace}
+            onEditUserReport={(rep) => {
+              setReportToEdit(rep);
+              setActiveTab('meals');
+            }}
+            onDeleteReport={handleDeleteReport}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'contact' && (
+          <ContactView
+            appTitle={displayTitle}
+            socialLinks={workspace.settings.socialLinks}
+            isAdmin={isAdmin}
+            onOpenAdminSettings={isAdmin ? () => setActiveTab('admin') : undefined}
+          />
+        )}
+      </main>
 
       {toast && (
         <div
           role="status"
-          className={`no-print fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap ${
+          className={`no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap ${
             toast.tone === 'err'
               ? 'bg-red-700 text-white'
               : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'

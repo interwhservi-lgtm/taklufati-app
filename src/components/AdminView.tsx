@@ -20,10 +20,17 @@ import {
   type AppSettings,
   type CloudSyncStatus,
   type DailyReport,
+  type MealSlotKey,
   type UserPublic,
   type UserRole,
 } from '../types.ts';
-import { downloadCSV, formatDateArabic, formatDateTimeArabic, formatMoney } from '../lib/format.ts';
+import {
+  downloadCSV,
+  formatDateArabic,
+  formatDateTimeArabic,
+  formatMoney,
+  formatMonthArabic,
+} from '../lib/format.ts';
 import {
   getDisplayCurrency,
   getRoleDescription,
@@ -34,6 +41,7 @@ import {
   buildPrintableReportHtml,
   downloadPrintableHtml,
   printReportDocument,
+  type MealTypeKey,
   type PrintMealSection,
   type PrintReportInput,
 } from '../lib/printReport.ts';
@@ -78,6 +86,40 @@ export function AdminView({
 
   const [subTab, setSubTab] = useState<'users' | 'reports' | 'settings' | 'updates'>('users');
   const [userFilter, setUserFilter] = useState<string>('all');
+  const [reportTab, setReportTab] = useState<'daily' | 'monthly' | 'annual'>('daily');
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedYear, setSelectedYear] = useState(() => new Date().toISOString().slice(0, 4));
+  const [selectedMeals, setSelectedMeals] = useState<MealSlotKey[]>(['breakfast', 'lunch', 'dinner']);
+  const [selectedMealTypes, setSelectedMealTypes] = useState<MealTypeKey[]>(['cooked', 'reserved', 'served']);
+
+  const allMealSlots: MealSlotKey[] = ['breakfast', 'lunch', 'dinner'];
+  const allMealTypes: MealTypeKey[] = ['cooked', 'reserved', 'served'];
+
+  const toggleMeal = (meal: MealSlotKey) => {
+    setSelectedMeals((prev) => {
+      if (prev.includes(meal)) {
+        if (prev.length === 1) {
+          onNotify(tr('يجب اختيار وجبة واحدة على الأقل.', 'Select at least one meal.'), 'err');
+          return prev;
+        }
+        return prev.filter((m) => m !== meal);
+      }
+      return allMealSlots.filter((m) => m === meal || prev.includes(m));
+    });
+  };
+
+  const toggleMealType = (type: MealTypeKey) => {
+    setSelectedMealTypes((prev) => {
+      if (prev.includes(type)) {
+        if (prev.length === 1) {
+          onNotify(tr('يجب اختيار نوع وجبة واحد على الأقل.', 'Select at least one meal type.'), 'err');
+          return prev;
+        }
+        return prev.filter((t) => t !== type);
+      }
+      return allMealTypes.filter((t) => t === type || prev.includes(t));
+    });
+  };
 
   // Create / Edit User modal
   const [userModalOpen, setUserModalOpen] = useState(false);
@@ -101,10 +143,32 @@ export function AdminView({
   const [publishingUpdate, setPublishingUpdate] = useState(false);
   const [removingUpdate, setRemovingUpdate] = useState(false);
 
-  const filteredReports = useMemo(() => {
+  const userScopedReports = useMemo(() => {
     if (userFilter === 'all') return reports;
     return reports.filter((r) => r.ownerId === userFilter);
   }, [reports, userFilter]);
+
+  const availableMonths = useMemo(() => {
+    const s = new Set<string>([new Date().toISOString().slice(0, 7)]);
+    userScopedReports.forEach((r) => s.add(r.date.slice(0, 7)));
+    return Array.from(s).sort().reverse();
+  }, [userScopedReports]);
+
+  const availableYears = useMemo(() => {
+    const s = new Set<string>([new Date().toISOString().slice(0, 4)]);
+    userScopedReports.forEach((r) => s.add(r.date.slice(0, 4)));
+    return Array.from(s).sort().reverse();
+  }, [userScopedReports]);
+
+  const filteredReports = useMemo(() => {
+    if (reportTab === 'daily') {
+      return userScopedReports.filter((r) => r.date.startsWith(selectedMonth));
+    }
+    if (reportTab === 'monthly') {
+      return userScopedReports.filter((r) => r.date.startsWith(selectedYear));
+    }
+    return userScopedReports;
+  }, [userScopedReports, reportTab, selectedMonth, selectedYear]);
 
   const [showPrintPreview, setShowPrintPreview] = useState(false);
   const [printedAt, setPrintedAt] = useState<Date>(() => new Date());
@@ -168,28 +232,123 @@ export function AdminView({
       ? users.find((u) => u.id === userFilter)?.fullName ?? tr('مستخدم', 'User')
       : tr('جميع المستخدمين والوحدات', 'All users and units');
 
+  const adminPeriodTitle =
+    reportTab === 'daily'
+      ? tr(
+          `التقرير اليومي لشهر ${formatMonthArabic(selectedMonth, lang)}`,
+          `Daily Report — ${formatMonthArabic(selectedMonth, lang)}`,
+        )
+      : reportTab === 'monthly'
+        ? tr(`التقرير الشهري لسنة ${selectedYear}`, `Monthly Report — ${selectedYear}`)
+        : tr('التقرير السنوي الشامل', 'Annual Summary Report');
+
+  const aggPeriodRows = useMemo(() => {
+    if (reportTab === 'daily') return [];
+    type PeriodBucket = {
+      key: string;
+      label: string;
+      bfAmt: number;
+      bfCooked: number;
+      bfReserved: number;
+      bfServed: number;
+      luAmt: number;
+      luCooked: number;
+      luReserved: number;
+      luServed: number;
+      dnAmt: number;
+      dnCooked: number;
+      dnReserved: number;
+      dnServed: number;
+      totalCooked: number;
+      totalReserved: number;
+      totalServed: number;
+      totalAmount: number;
+    };
+    const map = new Map<string, PeriodBucket>();
+    for (const r of filteredReports) {
+      const key = reportTab === 'monthly' ? r.date.slice(0, 7) : r.date.slice(0, 4);
+      const label =
+        reportTab === 'monthly'
+          ? formatMonthArabic(key, lang)
+          : lang === 'en'
+            ? `Year ${key}`
+            : `سنة ${key}`;
+      const b =
+        map.get(key) ??
+        {
+          key,
+          label,
+          bfAmt: 0,
+          bfCooked: 0,
+          bfReserved: 0,
+          bfServed: 0,
+          luAmt: 0,
+          luCooked: 0,
+          luReserved: 0,
+          luServed: 0,
+          dnAmt: 0,
+          dnCooked: 0,
+          dnReserved: 0,
+          dnServed: 0,
+          totalCooked: 0,
+          totalReserved: 0,
+          totalServed: 0,
+          totalAmount: 0,
+        };
+      b.bfAmt += r.breakfast.amount;
+      b.bfCooked += r.breakfast.cookedMeals;
+      b.bfReserved += r.breakfast.servedMeals;
+      b.bfServed += r.breakfast.studentCount;
+      b.luAmt += r.lunch.amount;
+      b.luCooked += r.lunch.cookedMeals;
+      b.luReserved += r.lunch.servedMeals;
+      b.luServed += r.lunch.studentCount;
+      b.dnAmt += r.dinner.amount;
+      b.dnCooked += r.dinner.cookedMeals;
+      b.dnReserved += r.dinner.servedMeals;
+      b.dnServed += r.dinner.studentCount;
+      b.totalCooked += r.totalCooked;
+      b.totalReserved += r.totalServed;
+      b.totalServed += r.totalStudents;
+      b.totalAmount += r.totalAmount;
+      map.set(key, b);
+    }
+    const list = Array.from(map.values());
+    return reportTab === 'monthly'
+      ? list.sort((a, b) => a.key.localeCompare(b.key))
+      : list.sort((a, b) => b.key.localeCompare(a.key));
+  }, [filteredReports, reportTab, lang]);
+
   const adminPrintPayload: PrintReportInput = useMemo(() => {
-    const costsLines = (m: {
-      costPerCooked: number;
-      costPerServed: number;
-      costPerStudent: number;
-    }) => [
-      `${tr('مطهية:', 'Cooked:')} ${formatMoney(m.costPerCooked, displayCurrency)}`,
-      `${tr('مقدمة:', 'Served:')} ${formatMoney(m.costPerServed, displayCurrency)}`,
-      `${tr('طالب:', 'Student:')} ${formatMoney(m.costPerStudent, displayCurrency)}`,
-    ];
-    const aggCostsLines = (amt: number, cooked: number, served: number, students: number) => [
-      `${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), displayCurrency)}`,
-      `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), displayCurrency)}`,
-      `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), displayCurrency)}`,
-    ];
+    const aggCostsLines = (amt: number, cooked: number, reserved: number, served: number) => {
+      const lines: string[] = [];
+      if (selectedMealTypes.includes('cooked')) {
+        lines.push(`${tr('مطهية:', 'Cooked:')} ${formatMoney(avg(amt, cooked), displayCurrency)}`);
+      }
+      if (selectedMealTypes.includes('reserved')) {
+        lines.push(`${tr('محجوزة:', 'Reserved:')} ${formatMoney(avg(amt, reserved), displayCurrency)}`);
+      }
+      if (selectedMealTypes.includes('served')) {
+        lines.push(`${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), displayCurrency)}`);
+      }
+      return lines;
+    };
+
+    const aggSub = (cooked: number, reserved: number, served: number) => {
+      const parts: string[] = [];
+      if (selectedMealTypes.includes('cooked')) parts.push(`${tr('مطهية:', 'C:')} ${cooked}`);
+      if (selectedMealTypes.includes('reserved')) parts.push(`${tr('محجوزة:', 'R:')} ${reserved}`);
+      if (selectedMealTypes.includes('served')) parts.push(`${tr('مقدمة:', 'S:')} ${served}`);
+      return parts.join(' · ');
+    };
+
     const buildAdminMealSection = (
-      key: 'breakfast' | 'lunch' | 'dinner',
+      key: MealSlotKey,
       title: string,
       gAmt: number,
       gCooked: number,
+      gReserved: number,
       gServed: number,
-      gStudents: number,
     ): PrintMealSection => ({
       key,
       title,
@@ -217,131 +376,132 @@ export function AdminView({
               ingredients: '',
               amount: formatMoney(gAmt, displayCurrency),
               cookedMeals: String(gCooked),
-              servedMeals: String(gServed),
-              studentCount: String(gStudents),
+              servedMeals: String(gReserved),
+              studentCount: String(gServed),
               costPerCooked: formatMoney(avg(gAmt, gCooked), displayCurrency),
-              costPerServed: formatMoney(avg(gAmt, gServed), displayCurrency),
-              costPerStudent: formatMoney(avg(gAmt, gStudents), displayCurrency),
+              costPerServed: formatMoney(avg(gAmt, gReserved), displayCurrency),
+              costPerStudent: formatMoney(avg(gAmt, gServed), displayCurrency),
             }
           : null,
     });
 
+    const allSections: PrintMealSection[] = [
+      buildAdminMealSection(
+        'breakfast',
+        tr('جدول فطور الصباح', 'Breakfast Table'),
+        adminTotals.bfAmt,
+        adminTotals.bfCooked,
+        adminTotals.bfServed,
+        adminTotals.bfStudents,
+      ),
+      buildAdminMealSection(
+        'lunch',
+        tr('جدول وجبة الغداء', 'Lunch Table'),
+        adminTotals.luAmt,
+        adminTotals.luCooked,
+        adminTotals.luServed,
+        adminTotals.luStudents,
+      ),
+      buildAdminMealSection(
+        'dinner',
+        tr('جدول وجبة العشاء', 'Dinner Table'),
+        adminTotals.dnAmt,
+        adminTotals.dnCooked,
+        adminTotals.dnServed,
+        adminTotals.dnStudents,
+      ),
+    ];
+
+    const isDaily = reportTab === 'daily';
+
     return {
       lang,
       appTitle: appTitle || settings.appTitle,
-      periodTitle: tr('تقرير المدير الشامل لجميع الوجبات', 'Admin All-Users Meal Cost Report'),
+      periodTitle: adminPeriodTitle,
       ownerLabel: adminOwnerLabel,
-      showIngredients: true,
-      mealSections: [
-        buildAdminMealSection(
-          'breakfast',
-          tr('جدول فطور الصباح', 'Breakfast Table'),
-          adminTotals.bfAmt,
-          adminTotals.bfCooked,
-          adminTotals.bfServed,
-          adminTotals.bfStudents,
-        ),
-        buildAdminMealSection(
-          'lunch',
-          tr('جدول وجبة الغداء', 'Lunch Table'),
-          adminTotals.luAmt,
-          adminTotals.luCooked,
-          adminTotals.luServed,
-          adminTotals.luStudents,
-        ),
-        buildAdminMealSection(
-          'dinner',
-          tr('جدول وجبة العشاء', 'Dinner Table'),
-          adminTotals.dnAmt,
-          adminTotals.dnCooked,
-          adminTotals.dnServed,
-          adminTotals.dnStudents,
-        ),
-      ],
-      summaryCards: [
-        {
-          label: tr('فطور الصباح', 'Breakfast'),
-          value: formatMoney(adminTotals.bfAmt, displayCurrency),
-          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfStudents), displayCurrency)}`,
-          extraLines: [
-            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfCooked), displayCurrency)}`,
-            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.bfAmt, adminTotals.bfServed), displayCurrency)}`,
-          ],
-        },
-        {
-          label: tr('وجبة الغداء', 'Lunch'),
-          value: formatMoney(adminTotals.luAmt, displayCurrency),
-          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luStudents), displayCurrency)}`,
-          extraLines: [
-            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luCooked), displayCurrency)}`,
-            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.luAmt, adminTotals.luServed), displayCurrency)}`,
-          ],
-        },
-        {
-          label: tr('وجبة العشاء', 'Dinner'),
-          value: formatMoney(adminTotals.dnAmt, displayCurrency),
-          sub: `${tr('للطالب:', 'Per student:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnStudents), displayCurrency)}`,
-          extraLines: [
-            `${tr('للمطهية:', 'Per cooked:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnCooked), displayCurrency)}`,
-            `${tr('للمقدمة:', 'Per served:')} ${formatMoney(avg(adminTotals.dnAmt, adminTotals.dnServed), displayCurrency)}`,
-          ],
-        },
-        {
-          label: tr('المجموع العام', 'Grand Total'),
-          value: formatMoney(adminTotals.totalAmount, displayCurrency),
-          sub: `${tr('متوسط الطالب:', 'Avg/student:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency)}`,
-          extraLines: [
-            `${tr('متوسط المطهية:', 'Avg/cooked:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency)}`,
-            `${tr('متوسط المقدمة:', 'Avg/served:')} ${formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency)}`,
-          ],
-        },
-      ],
-      rows: filteredReports.map((r) => ({
-        label: formatDateArabic(r.date, lang),
-        subLabel: `${r.ownerName} — ${r.unitName}`,
-        breakfastText: formatMoney(r.breakfast.amount, displayCurrency),
-        breakfastSub: `${r.breakfast.servedMeals}/${r.breakfast.cookedMeals} · ${r.breakfast.studentCount} ${tr('طالب', 'st.')}`,
-        breakfastCosts: costsLines(r.breakfast),
-        breakfastIngredients: r.breakfast.ingredients,
-        lunchText: formatMoney(r.lunch.amount, displayCurrency),
-        lunchSub: `${r.lunch.servedMeals}/${r.lunch.cookedMeals} · ${r.lunch.studentCount} ${tr('طالب', 'st.')}`,
-        lunchCosts: costsLines(r.lunch),
-        lunchIngredients: r.lunch.ingredients,
-        dinnerText: formatMoney(r.dinner.amount, displayCurrency),
-        dinnerSub: `${r.dinner.servedMeals}/${r.dinner.cookedMeals} · ${r.dinner.studentCount} ${tr('طالب', 'st.')}`,
-        dinnerCosts: costsLines(r.dinner),
-        dinnerIngredients: r.dinner.ingredients,
-        totalAmount: formatMoney(r.totalAmount, displayCurrency),
-        avgCookedCost: formatMoney(r.avgCostPerCooked, displayCurrency),
-        avgServedCost: formatMoney(r.avgCostPerServed, displayCurrency),
-        avgCost: formatMoney(r.avgCostPerStudent, displayCurrency),
-        notes: r.notes,
-      })),
+      visibleMeals: selectedMeals,
+      mealTypes: selectedMealTypes,
+      showIngredients: isDaily,
+      mealSections: isDaily
+        ? allSections.filter((s) => selectedMeals.includes(s.key))
+        : undefined,
+      rows: isDaily
+        ? filteredReports.map((r) => ({
+            label: formatDateArabic(r.date, lang),
+            subLabel: `${r.ownerName} — ${r.unitName}`,
+            breakfastText: formatMoney(r.breakfast.amount, displayCurrency),
+            breakfastSub: aggSub(r.breakfast.cookedMeals, r.breakfast.servedMeals, r.breakfast.studentCount),
+            breakfastCosts: aggCostsLines(r.breakfast.amount, r.breakfast.cookedMeals, r.breakfast.servedMeals, r.breakfast.studentCount),
+            breakfastIngredients: r.breakfast.ingredients,
+            lunchText: formatMoney(r.lunch.amount, displayCurrency),
+            lunchSub: aggSub(r.lunch.cookedMeals, r.lunch.servedMeals, r.lunch.studentCount),
+            lunchCosts: aggCostsLines(r.lunch.amount, r.lunch.cookedMeals, r.lunch.servedMeals, r.lunch.studentCount),
+            lunchIngredients: r.lunch.ingredients,
+            dinnerText: formatMoney(r.dinner.amount, displayCurrency),
+            dinnerSub: aggSub(r.dinner.cookedMeals, r.dinner.servedMeals, r.dinner.studentCount),
+            dinnerCosts: aggCostsLines(r.dinner.amount, r.dinner.cookedMeals, r.dinner.servedMeals, r.dinner.studentCount),
+            dinnerIngredients: r.dinner.ingredients,
+            totalAmount: formatMoney(r.totalAmount, displayCurrency),
+            avgCookedCost: formatMoney(r.avgCostPerCooked, displayCurrency),
+            avgReservedCost: formatMoney(r.avgCostPerServed, displayCurrency),
+            avgServedCost: formatMoney(r.avgCostPerStudent, displayCurrency),
+            notes: r.notes,
+          }))
+        : aggPeriodRows.map((b) => ({
+            label: b.label,
+            breakfastText: formatMoney(b.bfAmt, displayCurrency),
+            breakfastSub: aggSub(b.bfCooked, b.bfReserved, b.bfServed),
+            breakfastCosts: aggCostsLines(b.bfAmt, b.bfCooked, b.bfReserved, b.bfServed),
+            lunchText: formatMoney(b.luAmt, displayCurrency),
+            lunchSub: aggSub(b.luCooked, b.luReserved, b.luServed),
+            lunchCosts: aggCostsLines(b.luAmt, b.luCooked, b.luReserved, b.luServed),
+            dinnerText: formatMoney(b.dnAmt, displayCurrency),
+            dinnerSub: aggSub(b.dnCooked, b.dnReserved, b.dnServed),
+            dinnerCosts: aggCostsLines(b.dnAmt, b.dnCooked, b.dnReserved, b.dnServed),
+            totalAmount: formatMoney(b.totalAmount, displayCurrency),
+            avgCookedCost: formatMoney(avg(b.totalAmount, b.totalCooked), displayCurrency),
+            avgReservedCost: formatMoney(avg(b.totalAmount, b.totalReserved), displayCurrency),
+            avgServedCost: formatMoney(avg(b.totalAmount, b.totalServed), displayCurrency),
+          })),
       grandRow:
-        filteredReports.length > 0
+        (isDaily ? filteredReports.length : aggPeriodRows.length) > 0
           ? {
               label: tr('المجموع العام', 'Grand Total'),
               breakfastText: formatMoney(adminTotals.bfAmt, displayCurrency),
-              breakfastSub: '',
+              breakfastSub: aggSub(adminTotals.bfCooked, adminTotals.bfServed, adminTotals.bfStudents),
               breakfastCosts: aggCostsLines(adminTotals.bfAmt, adminTotals.bfCooked, adminTotals.bfServed, adminTotals.bfStudents),
               lunchText: formatMoney(adminTotals.luAmt, displayCurrency),
-              lunchSub: '',
+              lunchSub: aggSub(adminTotals.luCooked, adminTotals.luServed, adminTotals.luStudents),
               lunchCosts: aggCostsLines(adminTotals.luAmt, adminTotals.luCooked, adminTotals.luServed, adminTotals.luStudents),
               dinnerText: formatMoney(adminTotals.dnAmt, displayCurrency),
-              dinnerSub: '',
+              dinnerSub: aggSub(adminTotals.dnCooked, adminTotals.dnServed, adminTotals.dnStudents),
               dinnerCosts: aggCostsLines(adminTotals.dnAmt, adminTotals.dnCooked, adminTotals.dnServed, adminTotals.dnStudents),
               totalAmount: formatMoney(adminTotals.totalAmount, displayCurrency),
               avgCookedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency),
-              avgServedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency),
-              avgCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency),
+              avgReservedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency),
+              avgServedCost: formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency),
             }
           : null,
     };
-  }, [filteredReports, adminTotals, adminOwnerLabel, appTitle, settings.appTitle, displayCurrency, lang, tr]);
+  }, [
+    filteredReports,
+    aggPeriodRows,
+    adminTotals,
+    adminOwnerLabel,
+    adminPeriodTitle,
+    appTitle,
+    settings.appTitle,
+    displayCurrency,
+    reportTab,
+    selectedMeals,
+    selectedMealTypes,
+    lang,
+    tr,
+  ]);
 
   const handleAdminExportCsv = () => {
     downloadCSV(
-      'taklufati-admin-all-reports.csv',
+      `taklufati-admin-${reportTab}-reports.csv`,
       lang === 'en'
         ? [
             'User',
@@ -349,26 +509,26 @@ export function AdminView({
             'Date',
             `Breakfast (${displayCurrency})`,
             'Breakfast / Cooked',
+            'Breakfast / Reserved',
             'Breakfast / Served',
-            'Breakfast / Student',
             'Breakfast Ingredients',
             `Lunch (${displayCurrency})`,
             'Lunch / Cooked',
+            'Lunch / Reserved',
             'Lunch / Served',
-            'Lunch / Student',
             'Lunch Ingredients',
             `Dinner (${displayCurrency})`,
             'Dinner / Cooked',
+            'Dinner / Reserved',
             'Dinner / Served',
-            'Dinner / Student',
             'Dinner Ingredients',
             'Cooked Meals',
+            'Reserved Meals',
             'Served Meals',
-            'Total Students',
             `Total Amount (${displayCurrency})`,
             'Avg / Cooked',
+            'Avg / Reserved',
             'Avg / Served',
-            'Avg / Student',
             'Notes',
           ]
         : [
@@ -377,26 +537,26 @@ export function AdminView({
             'التاريخ',
             `مبلغ الفطور (${displayCurrency})`,
             'الفطور / الوجبة المطهية',
+            'الفطور / الوجبة المحجوزة',
             'الفطور / الوجبة المقدمة',
-            'الفطور / الطالب',
             'مكونات الفطور',
             `مبلغ الغداء (${displayCurrency})`,
             'الغداء / الوجبة المطهية',
+            'الغداء / الوجبة المحجوزة',
             'الغداء / الوجبة المقدمة',
-            'الغداء / الطالب',
             'مكونات الغداء',
             `مبلغ العشاء (${displayCurrency})`,
             'العشاء / الوجبة المطهية',
+            'العشاء / الوجبة المحجوزة',
             'العشاء / الوجبة المقدمة',
-            'العشاء / الطالب',
             'مكونات العشاء',
             'الوجبات المطهية',
+            'الوجبات المحجوزة',
             'الوجبات المقدمة',
-            'إجمالي الطلبة',
             `المبلغ الكلي (${displayCurrency})`,
             'متوسط الوجبة المطهية',
+            'متوسط الوجبة المحجوزة',
             'متوسط الوجبة المقدمة',
-            'متوسط تكلفة الطالب',
             'ملاحظات',
           ],
       [
@@ -937,50 +1097,152 @@ export function AdminView({
               document.body,
             )}
 
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {tr(
-                'يمكنك مراجعة وطباعة وتعديل أو حذف تقرير أي أمين مخزني أو رئيس مصلحة مع كافة التكاليف ومكونات الوجبات.',
-                'Review, print, edit, or delete any user report with all costs and meal ingredients.',
-              )}
-            </p>
-            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
-              <select
-                value={userFilter}
-                onChange={(e) => setUserFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
-              >
-                <option value="all">{tr('جميع المستخدمين', 'All Users')}</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName} — {u.unitName}
-                  </option>
+          <div className="no-print space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                {(
+                  [
+                    ['daily', tr('اليومي', 'Daily')],
+                    ['monthly', tr('الشهري', 'Monthly')],
+                    ['annual', tr('السنوي', 'Annual')],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setReportTab(val)}
+                    className={`px-4 py-1.5 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                      reportTab === val
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleAdminExportCsv}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
-              >
-                <Download className="h-4 w-4" />
-                <span>CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAdminDownloadPrintable}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
-              >
-                <FileText className="h-4 w-4" />
-                <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAdminPrint}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[40px]"
-              >
-                <Printer className="h-4 w-4" />
-                <span>{tr('طباعة التقارير', 'Print Reports')}</span>
-              </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {reportTab === 'daily' && (
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                  >
+                    {availableMonths.map((m) => (
+                      <option key={m} value={m}>
+                        {formatMonthArabic(m, lang)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {reportTab === 'monthly' && (
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                  >
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>
+                        {lang === 'en' ? `Year ${y}` : `سنة ${y}`}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  value={userFilter}
+                  onChange={(e) => setUserFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium min-h-[40px]"
+                >
+                  <option value="all">{tr('جميع المستخدمين', 'All Users')}</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} — {u.unitName}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAdminExportCsv}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAdminDownloadPrintable}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap min-h-[40px]"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>{tr('نسخة للطباعة', 'Printable Copy')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAdminPrint}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 whitespace-nowrap min-h-[40px]"
+                >
+                  <Printer className="h-4 w-4" />
+                  <span>{tr('طباعة التقارير', 'Print Reports')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Print Options Checkboxes */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {tr('الوجبات للطباعة:', 'Meals to print:')}
+                </span>
+                {(
+                  [
+                    ['breakfast', tr('فطور الصباح', 'Breakfast')],
+                    ['lunch', tr('وجبة الغداء', 'Lunch')],
+                    ['dinner', tr('وجبة العشاء', 'Dinner')],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedMeals.includes(key)}
+                      onChange={() => toggleMeal(key)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700" />
+
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold text-slate-700 dark:text-slate-200">
+                  {tr('نوع الوجبة:', 'Meal type:')}
+                </span>
+                {(
+                  [
+                    ['cooked', tr('مطهية', 'Cooked')],
+                    ['reserved', tr('محجوزة', 'Reserved')],
+                    ['served', tr('مقدمة', 'Served')],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700 dark:text-slate-300 font-medium"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedMealTypes.includes(key)}
+                      onChange={() => toggleMealType(key)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 accent-teal-700"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -991,9 +1253,15 @@ export function AdminView({
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
                     <th className="py-3 px-4 whitespace-nowrap">{tr('المستخدم / الوحدة', 'User / Unit')}</th>
                     <th className="py-3 px-4 whitespace-nowrap">{tr('التاريخ', 'Date')}</th>
-                    <th className="py-3 px-4 whitespace-nowrap">{tr('الفطور', 'Breakfast')}</th>
-                    <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء', 'Lunch')}</th>
-                    <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء', 'Dinner')}</th>
+                    {selectedMeals.includes('breakfast') && (
+                      <th className="py-3 px-4 whitespace-nowrap">{tr('الفطور', 'Breakfast')}</th>
+                    )}
+                    {selectedMeals.includes('lunch') && (
+                      <th className="py-3 px-4 whitespace-nowrap">{tr('الغداء', 'Lunch')}</th>
+                    )}
+                    {selectedMeals.includes('dinner') && (
+                      <th className="py-3 px-4 whitespace-nowrap">{tr('العشاء', 'Dinner')}</th>
+                    )}
                     <th className="py-3 px-4 whitespace-nowrap">{tr('المبلغ الكلي', 'Total Amount')}</th>
                     <th className="py-3 px-4 whitespace-nowrap">{tr('متوسط التكلفة', 'Avg. Costs')}</th>
                     <th className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>{tr('تعديل / حذف', 'Edit / Delete')}</th>
@@ -1015,65 +1283,80 @@ export function AdminView({
                           </p>
                         )}
                       </td>
-                      {([r.breakfast, r.lunch, r.dinner] as const).map((meal, idx) => (
-                        <td key={idx} className="py-3 px-4 text-xs min-w-[170px] max-w-[225px]">
-                          <p className="font-num font-bold text-slate-900 dark:text-white">
-                            {formatMoney(meal.amount, displayCurrency)}
-                          </p>
-                          <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                            <p>
-                              {tr('مطهية:', 'Cooked:')}{' '}
-                              <span className="font-num text-slate-800 dark:text-slate-200">
-                                {formatMoney(meal.costPerCooked, displayCurrency)}
-                              </span>
+                      {selectedMeals.map((slot) => {
+                        const meal = r[slot];
+                        return (
+                          <td key={slot} className="py-3 px-4 text-xs min-w-[170px] max-w-[225px]">
+                            <p className="font-num font-bold text-slate-900 dark:text-white">
+                              {formatMoney(meal.amount, displayCurrency)}
                             </p>
-                            <p>
-                              {tr('مقدمة:', 'Served:')}{' '}
-                              <span className="font-num text-slate-800 dark:text-slate-200">
-                                {formatMoney(meal.costPerServed, displayCurrency)}
-                              </span>
-                            </p>
-                            <p>
-                              {tr('طالب:', 'Student:')}{' '}
-                              <span className="font-num font-semibold text-teal-700 dark:text-teal-400">
-                                {formatMoney(meal.costPerStudent, displayCurrency)}
-                              </span>
-                            </p>
-                            <p className="text-[10.5px] text-slate-500">
-                              {meal.servedMeals}/{meal.cookedMeals} · {meal.studentCount} {tr('طالب', 'st.')}
-                            </p>
-                          </div>
-                          {meal.ingredients && (
-                            <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
-                              <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                {tr('المكونات:', 'Ingredients:')}
-                              </span>{' '}
-                              {meal.ingredients}
-                            </p>
-                          )}
-                        </td>
-                      ))}
+                            <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                              {selectedMealTypes.includes('cooked') && (
+                                <p>
+                                  {tr('مطهية:', 'Cooked:')}{' '}
+                                  <span className="font-num text-slate-800 dark:text-slate-200">
+                                    {formatMoney(meal.costPerCooked, displayCurrency)}
+                                  </span>
+                                </p>
+                              )}
+                              {selectedMealTypes.includes('reserved') && (
+                                <p>
+                                  {tr('محجوزة:', 'Reserved:')}{' '}
+                                  <span className="font-num text-slate-800 dark:text-slate-200">
+                                    {formatMoney(meal.costPerServed, displayCurrency)}
+                                  </span>
+                                </p>
+                              )}
+                              {selectedMealTypes.includes('served') && (
+                                <p>
+                                  {tr('مقدمة:', 'Served:')}{' '}
+                                  <span className="font-num font-semibold text-teal-700 dark:text-teal-400">
+                                    {formatMoney(meal.costPerStudent, displayCurrency)}
+                                  </span>
+                                </p>
+                              )}
+                              <p className="text-[10.5px] text-slate-500">
+                                {tr('محجوزة/مطهية:', 'R/C:')} {meal.servedMeals}/{meal.cookedMeals} · {tr('مقدمة:', 'S:')} {meal.studentCount}
+                              </p>
+                            </div>
+                            {reportTab === 'daily' && meal.ingredients && (
+                              <p className="mt-1.5 pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px] text-slate-600 dark:text-slate-300 whitespace-normal break-words leading-snug">
+                                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                  {tr('المكونات:', 'Ingredients:')}
+                                </span>{' '}
+                                {meal.ingredients}
+                              </p>
+                            )}
+                          </td>
+                        );
+                      })}
                       <td className={`py-3 px-4 font-num text-xs font-semibold text-emerald-700 dark:text-emerald-400 ${startAlign} whitespace-nowrap`}>
                         {formatMoney(r.totalAmount, displayCurrency)}
                       </td>
                       <td className={`py-3 px-4 text-[11px] whitespace-nowrap ${startAlign}`}>
                         <div className="space-y-0.5">
-                          <p className="text-slate-600 dark:text-slate-400">
-                            {tr('مطهية:', 'Cooked:')}{' '}
-                            <span className="font-num text-slate-800 dark:text-slate-200">
-                              {formatMoney(r.avgCostPerCooked, displayCurrency)}
-                            </span>
-                          </p>
-                          <p className="text-slate-600 dark:text-slate-400">
-                            {tr('مقدمة:', 'Served:')}{' '}
-                            <span className="font-num text-slate-800 dark:text-slate-200">
-                              {formatMoney(r.avgCostPerServed, displayCurrency)}
-                            </span>
-                          </p>
-                          <p className="font-bold text-teal-700 dark:text-teal-400">
-                            {tr('طالب:', 'Student:')}{' '}
-                            <span className="font-num">{formatMoney(r.avgCostPerStudent, displayCurrency)}</span>
-                          </p>
+                          {selectedMealTypes.includes('cooked') && (
+                            <p className="text-slate-600 dark:text-slate-400">
+                              {tr('مطهية:', 'Cooked:')}{' '}
+                              <span className="font-num text-slate-800 dark:text-slate-200">
+                                {formatMoney(r.avgCostPerCooked, displayCurrency)}
+                              </span>
+                            </p>
+                          )}
+                          {selectedMealTypes.includes('reserved') && (
+                            <p className="text-slate-600 dark:text-slate-400">
+                              {tr('محجوزة:', 'Reserved:')}{' '}
+                              <span className="font-num text-slate-800 dark:text-slate-200">
+                                {formatMoney(r.avgCostPerServed, displayCurrency)}
+                              </span>
+                            </p>
+                          )}
+                          {selectedMealTypes.includes('served') && (
+                            <p className="font-bold text-teal-700 dark:text-teal-400">
+                              {tr('مقدمة:', 'Served:')}{' '}
+                              <span className="font-num">{formatMoney(r.avgCostPerStudent, displayCurrency)}</span>
+                            </p>
+                          )}
                         </div>
                       </td>
                       <td className={`py-3 px-4 whitespace-nowrap ${endAlign}`}>
@@ -1103,34 +1386,50 @@ export function AdminView({
                       <td colSpan={2} className="py-3.5 px-4 text-slate-900 dark:text-white">
                         {tr('المجموع العام', 'Grand Total')}
                       </td>
-                      {([
-                        { amt: adminTotals.bfAmt, cooked: adminTotals.bfCooked, served: adminTotals.bfServed, students: adminTotals.bfStudents },
-                        { amt: adminTotals.luAmt, cooked: adminTotals.luCooked, served: adminTotals.luServed, students: adminTotals.luStudents },
-                        { amt: adminTotals.dnAmt, cooked: adminTotals.dnCooked, served: adminTotals.dnServed, students: adminTotals.dnStudents },
-                      ] as const).map((m, idx) => (
-                        <td key={idx} className={`py-3.5 px-4 text-xs ${startAlign}`}>
-                          <p className="font-num font-bold">{formatMoney(m.amt, displayCurrency)}</p>
-                          <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
-                            <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), displayCurrency)}</span></p>
-                            <p>{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), displayCurrency)}</span></p>
-                            <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(m.amt, m.students), displayCurrency)}</span></p>
-                          </div>
-                        </td>
-                      ))}
+                      {selectedMeals.map((slot) => {
+                        const m =
+                          slot === 'breakfast'
+                            ? { amt: adminTotals.bfAmt, cooked: adminTotals.bfCooked, reserved: adminTotals.bfServed, served: adminTotals.bfStudents }
+                            : slot === 'lunch'
+                              ? { amt: adminTotals.luAmt, cooked: adminTotals.luCooked, reserved: adminTotals.luServed, served: adminTotals.luStudents }
+                              : { amt: adminTotals.dnAmt, cooked: adminTotals.dnCooked, reserved: adminTotals.dnServed, served: adminTotals.dnStudents };
+                        return (
+                          <td key={slot} className={`py-3.5 px-4 text-xs ${startAlign}`}>
+                            <p className="font-num font-bold">{formatMoney(m.amt, displayCurrency)}</p>
+                            <div className="mt-0.5 space-y-0.5 text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+                              {selectedMealTypes.includes('cooked') && (
+                                <p>{tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(m.amt, m.cooked), displayCurrency)}</span></p>
+                              )}
+                              {selectedMealTypes.includes('reserved') && (
+                                <p>{tr('محجوزة:', 'Reserved:')} <span className="font-num">{formatMoney(avg(m.amt, m.reserved), displayCurrency)}</span></p>
+                              )}
+                              {selectedMealTypes.includes('served') && (
+                                <p className="text-teal-700 dark:text-teal-400 font-semibold">{tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(m.amt, m.served), displayCurrency)}</span></p>
+                              )}
+                            </div>
+                          </td>
+                        );
+                      })}
                       <td className={`py-3.5 px-4 font-num text-xs text-emerald-700 dark:text-emerald-400 ${startAlign} whitespace-nowrap`}>
                         {formatMoney(adminTotals.totalAmount, displayCurrency)}
                       </td>
                       <td className={`py-3.5 px-4 text-[11px] whitespace-nowrap ${startAlign}`}>
                         <div className="space-y-0.5 font-medium">
-                          <p className="text-slate-600 dark:text-slate-400">
-                            {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency)}</span>
-                          </p>
-                          <p className="text-slate-600 dark:text-slate-400">
-                            {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency)}</span>
-                          </p>
-                          <p className="text-teal-700 dark:text-teal-400 font-bold">
-                            {tr('طالب:', 'Student:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency)}</span>
-                          </p>
+                          {selectedMealTypes.includes('cooked') && (
+                            <p className="text-slate-600 dark:text-slate-400">
+                              {tr('مطهية:', 'Cooked:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalCooked), displayCurrency)}</span>
+                            </p>
+                          )}
+                          {selectedMealTypes.includes('reserved') && (
+                            <p className="text-slate-600 dark:text-slate-400">
+                              {tr('محجوزة:', 'Reserved:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalServed), displayCurrency)}</span>
+                            </p>
+                          )}
+                          {selectedMealTypes.includes('served') && (
+                            <p className="text-teal-700 dark:text-teal-400 font-bold">
+                              {tr('مقدمة:', 'Served:')} <span className="font-num">{formatMoney(avg(adminTotals.totalAmount, adminTotals.totalStudents), displayCurrency)}</span>
+                            </p>
+                          )}
                         </div>
                       </td>
                       <td />
@@ -1138,8 +1437,8 @@ export function AdminView({
                   )}
                   {filteredReports.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                        {tr('لا توجد تقارير مسجلة حالياً.', 'No reports recorded yet.')}
+                      <td colSpan={5 + selectedMeals.length} className="py-10 text-center text-sm text-slate-500">
+                        {tr('لا توجد تقارير مسجلة ضمن هذه الفترة.', 'No reports recorded for this period.')}
                       </td>
                     </tr>
                   )}
