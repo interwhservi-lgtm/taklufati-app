@@ -70,25 +70,18 @@ function AvgCostsCell({ row, isEn }: { row: PrintReportRow; isEn: boolean }) {
   );
 }
 
-function CostFormulaCell({
+function CostValueCell({
   cost,
-  formula,
   highlight,
   alignClass,
 }: {
   cost: string;
-  formula?: string;
   highlight?: boolean;
   alignClass: string;
 }) {
   return (
-    <div className={alignClass}>
-      <div className={`font-num font-bold ${highlight ? 'text-teal-700' : 'text-slate-900'}`}>
-        {cost}
-      </div>
-      {formula && (
-        <div className="font-num text-[8.5px] text-slate-500 mt-0.5">{formula}</div>
-      )}
+    <div className={`font-num font-bold ${highlight ? 'text-teal-700' : 'text-slate-900'} ${alignClass}`}>
+      {cost}
     </div>
   );
 }
@@ -195,26 +188,13 @@ function SeparateMealTables({
                         {r.studentCount}
                       </td>
                       <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
-                        <CostFormulaCell
-                          cost={r.costPerCooked}
-                          formula={r.cookedFormula}
-                          alignClass={alignClass}
-                        />
+                        <CostValueCell cost={r.costPerCooked} alignClass={alignClass} />
                       </td>
                       <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
-                        <CostFormulaCell
-                          cost={r.costPerServed}
-                          formula={r.servedFormula}
-                          alignClass={alignClass}
-                        />
+                        <CostValueCell cost={r.costPerServed} alignClass={alignClass} />
                       </td>
                       <td className="border border-slate-300 py-1.5 px-1.5 align-middle">
-                        <CostFormulaCell
-                          cost={r.costPerStudent}
-                          formula={r.studentFormula}
-                          highlight
-                          alignClass={alignClass}
-                        />
+                        <CostValueCell cost={r.costPerStudent} highlight alignClass={alignClass} />
                       </td>
                     </tr>
                   ))
@@ -252,26 +232,13 @@ function SeparateMealTables({
                       {sec.grandRow.studentCount}
                     </td>
                     <td className="border border-slate-300 py-2 px-1.5 align-middle">
-                      <CostFormulaCell
-                        cost={sec.grandRow.costPerCooked}
-                        formula={sec.grandRow.cookedFormula}
-                        alignClass={alignClass}
-                      />
+                      <CostValueCell cost={sec.grandRow.costPerCooked} alignClass={alignClass} />
                     </td>
                     <td className="border border-slate-300 py-2 px-1.5 align-middle">
-                      <CostFormulaCell
-                        cost={sec.grandRow.costPerServed}
-                        formula={sec.grandRow.servedFormula}
-                        alignClass={alignClass}
-                      />
+                      <CostValueCell cost={sec.grandRow.costPerServed} alignClass={alignClass} />
                     </td>
                     <td className="border border-slate-300 py-2 px-1.5 align-middle">
-                      <CostFormulaCell
-                        cost={sec.grandRow.costPerStudent}
-                        formula={sec.grandRow.studentFormula}
-                        highlight
-                        alignClass={alignClass}
-                      />
+                      <CostValueCell cost={sec.grandRow.costPerStudent} highlight alignClass={alignClass} />
                     </td>
                   </tr>
                 )}

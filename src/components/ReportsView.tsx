@@ -351,8 +351,6 @@ export function ReportsView({
           : { amt: r.dinnerAmt, cooked: r.dinnerCooked, served: r.dinnerServed, students: r.dinnerStudents, ing: r.dinnerIngredients };
 
     const g = getMeal(grand);
-    const makeFormula = (amt: number, count: number) =>
-      count > 0 && amt > 0 ? `${round2(amt)} ÷ ${count}` : '';
 
     const sectionRows: PrintMealTableRow[] = rows.map((r) => {
       const m = getMeal(r);
@@ -366,11 +364,8 @@ export function ReportsView({
         servedMeals: String(m.served),
         studentCount: String(m.students),
         costPerCooked: formatMoney(avg(m.amt, m.cooked), currency),
-        cookedFormula: makeFormula(m.amt, m.cooked),
         costPerServed: formatMoney(avg(m.amt, m.served), currency),
-        servedFormula: makeFormula(m.amt, m.served),
         costPerStudent: formatMoney(avg(m.amt, m.students), currency),
-        studentFormula: makeFormula(m.amt, m.students),
       };
     });
 
@@ -389,11 +384,8 @@ export function ReportsView({
               servedMeals: String(g.served),
               studentCount: String(g.students),
               costPerCooked: formatMoney(avg(g.amt, g.cooked), currency),
-              cookedFormula: makeFormula(g.amt, g.cooked),
               costPerServed: formatMoney(avg(g.amt, g.served), currency),
-              servedFormula: makeFormula(g.amt, g.served),
               costPerStudent: formatMoney(avg(g.amt, g.students), currency),
-              studentFormula: makeFormula(g.amt, g.students),
             }
           : null,
     };

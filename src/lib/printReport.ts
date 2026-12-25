@@ -39,11 +39,8 @@ export interface PrintMealTableRow {
   servedMeals: string;
   studentCount: string;
   costPerCooked: string;
-  cookedFormula?: string;
   costPerServed: string;
-  servedFormula?: string;
   costPerStudent: string;
-  studentFormula?: string;
 }
 
 export interface PrintMealSection {
@@ -60,7 +57,7 @@ export interface PrintReportInput {
   periodTitle: string;
   ownerLabel: string;
   summaryCards: Array<{ label: string; value: string; sub: string; extraLines?: string[] }>;
-  /** Daily & Admin reports: each meal prints in its own separate table with ingredients & division formulas */
+  /** Daily & Admin reports: each meal prints in its own separate table with ingredients */
   mealSections?: PrintMealSection[];
   /** Combined summary table (Monthly / Annual): controls whether ingredients appear */
   showIngredients?: boolean;
@@ -118,10 +115,8 @@ function renderAvgCostsCell(row: PrintReportRow, isEn: boolean): string {
   return lines.join('');
 }
 
-function renderCostWithFormula(cost: string, formula: string | undefined, highlight = false): string {
-  return `<div class="num ${highlight ? 'bold teal' : 'bold'}">${escapeHtml(cost)}</div>${
-    formula ? `<div class="formula num">${escapeHtml(formula)}</div>` : ''
-  }`;
+function renderCostCell(cost: string, highlight = false): string {
+  return `<div class="num ${highlight ? 'bold teal' : 'bold'}">${escapeHtml(cost)}</div>`;
 }
 
 function renderSeparateMealSectionsHtml(
@@ -148,9 +143,9 @@ function renderSeparateMealSectionsHtml(
             <td class="m-cnt num">${escapeHtml(r.cookedMeals)}</td>
             <td class="m-cnt num">${escapeHtml(r.servedMeals)}</td>
             <td class="m-cnt num">${escapeHtml(r.studentCount)}</td>
-            <td class="m-cost">${renderCostWithFormula(r.costPerCooked, r.cookedFormula)}</td>
-            <td class="m-cost">${renderCostWithFormula(r.costPerServed, r.servedFormula)}</td>
-            <td class="m-cost">${renderCostWithFormula(r.costPerStudent, r.studentFormula, true)}</td>
+            <td class="m-cost">${renderCostCell(r.costPerCooked)}</td>
+            <td class="m-cost">${renderCostCell(r.costPerServed)}</td>
+            <td class="m-cost">${renderCostCell(r.costPerStudent, true)}</td>
           </tr>`,
         )
         .join('');
@@ -163,9 +158,9 @@ function renderSeparateMealSectionsHtml(
             <td class="m-cnt num">${escapeHtml(sec.grandRow.cookedMeals)}</td>
             <td class="m-cnt num">${escapeHtml(sec.grandRow.servedMeals)}</td>
             <td class="m-cnt num">${escapeHtml(sec.grandRow.studentCount)}</td>
-            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerCooked, sec.grandRow.cookedFormula)}</td>
-            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerServed, sec.grandRow.servedFormula)}</td>
-            <td class="m-cost">${renderCostWithFormula(sec.grandRow.costPerStudent, sec.grandRow.studentFormula, true)}</td>
+            <td class="m-cost">${renderCostCell(sec.grandRow.costPerCooked)}</td>
+            <td class="m-cost">${renderCostCell(sec.grandRow.costPerServed)}</td>
+            <td class="m-cost">${renderCostCell(sec.grandRow.costPerStudent, true)}</td>
           </tr>`
         : '';
 
@@ -411,7 +406,6 @@ export function buildPrintableReportHtml(input: PrintReportInput): string {
     .sub { font-size: 8.8px; color: #64748B; margin-top: 2px; }
     .note-line { font-size: 8.5px; color: #475569; margin-top: 3px; padding-top: 2px; border-top: 1px dashed #CBD5E1; }
     .cost-line { font-size: 9.2px; color: #334155; margin-top: 1.5px; line-height: 1.35; }
-    .formula { font-size: 8.5px; color: #64748B; margin-top: 2px; font-weight: 400; }
     .ingredients {
       margin-top: 3px;
       padding-top: 2px;

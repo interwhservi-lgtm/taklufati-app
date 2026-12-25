@@ -483,7 +483,7 @@ export function MealEntryView({
                   </div>
 
                   {/* Live Cost Breakdown (Cooked / Served / Student) */}
-                  <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                  <div className="mt-auto pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="text-slate-600 dark:text-slate-400">
                         {tr('تكلفة الوجبة المطهية', 'Cost per cooked meal')}
@@ -492,11 +492,6 @@ export function MealEntryView({
                         {formatMoney(calc.costPerCooked, currency)}
                       </span>
                     </div>
-                    {calc.cookedMeals > 0 && calc.amount > 0 && (
-                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
-                        {calc.amount} ÷ {calc.cookedMeals} = {calc.costPerCooked} {currency}
-                      </p>
-                    )}
 
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="text-slate-600 dark:text-slate-400">
@@ -506,13 +501,8 @@ export function MealEntryView({
                         {formatMoney(calc.costPerServed, currency)}
                       </span>
                     </div>
-                    {calc.servedMeals > 0 && calc.amount > 0 && (
-                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
-                        {calc.amount} ÷ {calc.servedMeals} = {calc.costPerServed} {currency}
-                      </p>
-                    )}
 
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-dashed border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-slate-200 dark:border-slate-800">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {tr('تكلفة الطالب الواحد', 'Cost per student')}
                       </span>
@@ -520,11 +510,6 @@ export function MealEntryView({
                         {formatMoney(calc.costPerStudent, currency)}
                       </span>
                     </div>
-                    {calc.studentCount > 0 && calc.amount > 0 && (
-                      <p className={`text-[10.5px] text-slate-500 dark:text-slate-400 font-num ${endAlignClass}`}>
-                        {calc.amount} ÷ {calc.studentCount} = {calc.costPerStudent} {currency}
-                      </p>
-                    )}
                   </div>
                 </div>
               );

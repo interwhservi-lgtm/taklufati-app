@@ -183,9 +183,6 @@ export function AdminView({
       `${tr('مقدمة:', 'Served:')} ${formatMoney(avg(amt, served), displayCurrency)}`,
       `${tr('طالب:', 'Student:')} ${formatMoney(avg(amt, students), displayCurrency)}`,
     ];
-    const makeFormula = (amt: number, count: number) =>
-      count > 0 && amt > 0 ? `${round2(amt)} ÷ ${count}` : '';
-
     const buildAdminMealSection = (
       key: 'breakfast' | 'lunch' | 'dinner',
       title: string,
@@ -209,11 +206,8 @@ export function AdminView({
           servedMeals: String(m.servedMeals),
           studentCount: String(m.studentCount),
           costPerCooked: formatMoney(m.costPerCooked, displayCurrency),
-          cookedFormula: makeFormula(m.amount, m.cookedMeals),
           costPerServed: formatMoney(m.costPerServed, displayCurrency),
-          servedFormula: makeFormula(m.amount, m.servedMeals),
           costPerStudent: formatMoney(m.costPerStudent, displayCurrency),
-          studentFormula: makeFormula(m.amount, m.studentCount),
         };
       }),
       grandRow:
@@ -226,11 +220,8 @@ export function AdminView({
               servedMeals: String(gServed),
               studentCount: String(gStudents),
               costPerCooked: formatMoney(avg(gAmt, gCooked), displayCurrency),
-              cookedFormula: makeFormula(gAmt, gCooked),
               costPerServed: formatMoney(avg(gAmt, gServed), displayCurrency),
-              servedFormula: makeFormula(gAmt, gServed),
               costPerStudent: formatMoney(avg(gAmt, gStudents), displayCurrency),
-              studentFormula: makeFormula(gAmt, gStudents),
             }
           : null,
     });
