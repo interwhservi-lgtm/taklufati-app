@@ -154,7 +154,11 @@ export default function App() {
       let appTitle = 'تكلفتي';
 
       try {
-        const statusRes = await fetch('/api/auth/status', { credentials: 'same-origin' });
+        const statusRes = await fetch(`/api/auth/status?_t=${Date.now()}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+        });
         const statusType = statusRes.headers.get('content-type') ?? '';
         if (statusRes.ok && statusType.includes('application/json')) {
           const data = (await statusRes.json()) as { needsSetup?: boolean; appTitle?: string };
@@ -166,9 +170,14 @@ export default function App() {
       }
 
       try {
-        const meRes = await fetch('/api/auth/me', {
+        const meRes = await fetch(`/api/auth/me?_t=${Date.now()}`, {
           credentials: 'same-origin',
-          headers: { 'X-Requested-With': 'taklufati-spa' },
+          cache: 'no-store',
+          headers: {
+            'X-Requested-With': 'taklufati-spa',
+            'Cache-Control': 'no-cache',
+            Pragma: 'no-cache',
+          },
         });
         const meType = meRes.headers.get('content-type') ?? '';
         if (meRes.ok && meType.includes('application/json') && active) {
@@ -211,8 +220,14 @@ export default function App() {
       if (typeof init.body === 'string' && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (method === 'GET') {
+        headers.set('Cache-Control', 'no-cache');
+        headers.set('Pragma', 'no-cache');
+      }
       const res = await fetch(url, {
         ...init,
+        cache: init.cache ?? 'no-store',
         credentials: 'same-origin',
         headers,
       });
@@ -304,6 +319,7 @@ export default function App() {
         if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch('/api/events', {
           credentials: 'same-origin',
+          cache: 'no-store',
           headers,
           signal: controller.signal,
         });
@@ -322,9 +338,10 @@ export default function App() {
           for (const block of blocks) {
             if (block.includes('event: app_update')) {
               const prevVersion = lastKnownUpdateVersionRef.current;
-              const wsRes = await fetch('/api/workspace', {
+              const wsRes = await fetch(`/api/workspace?_t=${Date.now()}`, {
                 credentials: 'same-origin',
-                headers,
+                cache: 'no-store',
+                headers: { ...headers, 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                 signal: controller.signal,
               });
               if (wsRes.ok) {
@@ -337,9 +354,10 @@ export default function App() {
                 }
               }
             } else if (block.includes('event: sync')) {
-              const wsRes = await fetch('/api/workspace', {
+              const wsRes = await fetch(`/api/workspace?_t=${Date.now()}`, {
                 credentials: 'same-origin',
-                headers,
+                cache: 'no-store',
+                headers: { ...headers, 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                 signal: controller.signal,
               });
               if (wsRes.ok) applyWorkspace(await wsRes.json());
@@ -355,24 +373,35 @@ export default function App() {
     return () => controller.abort();
   }, [isAuthenticated, token, applyWorkspace, notify, tr]);
 
-  // Refresh workspace when returning to the tab (keeps Vercel serverless deployments synced without long SSE streams)
+  // Periodic polling + resume listeners so installed APKs/WebViews and browsers always receive updates
   useEffect(() => {
     if (!isAuthenticated) return;
+    let active = true;
     let lastRefreshAt = Date.now();
-    const MIN_REFRESH_INTERVAL_MS = 15000;
+    const MIN_REFRESH_INTERVAL_MS = 5000;
+    const POLL_INTERVAL_MS = 30000;
 
-    const refreshOnReturn = () => {
-      if (document.visibilityState === 'hidden' || !navigator.onLine) return;
-      if (Date.now() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS) return;
+    const fetchFreshWorkspace = (force = false) => {
+      if (!active || !navigator.onLine) return;
+      if (!force && document.visibilityState === 'hidden') return;
+      if (!force && Date.now() - lastRefreshAt < MIN_REFRESH_INTERVAL_MS) return;
       lastRefreshAt = Date.now();
 
-      const headers: Record<string, string> = { 'X-Requested-With': 'taklufati-spa' };
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'taklufati-spa',
+        'Cache-Control': 'no-cache',
+        Pragma: 'no-cache',
+      };
       if (token) headers.Authorization = `Bearer ${token}`;
 
       const prevVersion = lastKnownUpdateVersionRef.current;
-      void fetch('/api/workspace', { credentials: 'same-origin', headers })
+      void fetch(`/api/workspace?_t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers,
+      })
         .then(async (res) => {
-          if (!res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return;
+          if (!active || !res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return;
           const nextWs = (await res.json()) as WorkspacePayload;
           const nextVersion = nextWs.latestUpdate?.version ?? null;
           applyWorkspace(nextWs);
@@ -386,19 +415,31 @@ export default function App() {
         });
     };
 
-    window.addEventListener('focus', refreshOnReturn);
-    document.addEventListener('visibilitychange', refreshOnReturn);
+    const handleResume = () => fetchFreshWorkspace(false);
+    const handleOnline = () => fetchFreshWorkspace(true);
+
+    const pollTimer = window.setInterval(() => fetchFreshWorkspace(false), POLL_INTERVAL_MS);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleResume);
+
     return () => {
-      window.removeEventListener('focus', refreshOnReturn);
-      document.removeEventListener('visibilitychange', refreshOnReturn);
+      active = false;
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleResume);
     };
   }, [isAuthenticated, token, applyWorkspace, notify, tr]);
 
-  // Detect real Service Worker / build updates safely
+  // Actively check for real Service Worker / build updates (essential for installed APKs/TWAs/WebViews)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     let active = true;
     let registrationRef: ServiceWorkerRegistration | undefined;
+    const hadInitialController = Boolean(navigator.serviceWorker.controller);
 
     const handleInstalling = (worker: ServiceWorker | null) => {
       if (!worker) return;
@@ -415,6 +456,20 @@ export default function App() {
       if (registrationRef) handleInstalling(registrationRef.installing);
     };
 
+    const onControllerChange = () => {
+      if (!active || !hadInitialController) return;
+      setHasSwUpdate(true);
+    };
+
+    const checkForSwUpdate = () => {
+      if (!active || !registrationRef || !navigator.onLine) return;
+      void registrationRef.update().catch(() => {
+        // ignore transient SW update check failures
+      });
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+
     navigator.serviceWorker
       .getRegistration()
       .then((reg) => {
@@ -425,13 +480,29 @@ export default function App() {
           setHasSwUpdate(true);
         }
         reg.addEventListener('updatefound', onUpdateFound);
+        checkForSwUpdate();
       })
       .catch(() => {
         // ignore SW errors in unsupported contexts
       });
 
+    const onResume = () => {
+      if (document.visibilityState !== 'hidden') checkForSwUpdate();
+    };
+    const swInterval = window.setInterval(checkForSwUpdate, 5 * 60 * 1000);
+    window.addEventListener('focus', onResume);
+    window.addEventListener('pageshow', onResume);
+    window.addEventListener('online', checkForSwUpdate);
+    document.addEventListener('visibilitychange', onResume);
+
     return () => {
       active = false;
+      window.clearInterval(swInterval);
+      window.removeEventListener('focus', onResume);
+      window.removeEventListener('pageshow', onResume);
+      window.removeEventListener('online', checkForSwUpdate);
+      document.removeEventListener('visibilitychange', onResume);
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       registrationRef?.removeEventListener('updatefound', onUpdateFound);
     };
   }, []);
@@ -455,9 +526,26 @@ export default function App() {
   const handleTriggerUpdate = useCallback(async () => {
     setApplyingUpdate(true);
     try {
+      let swUpdateDetected = hasSwUpdate;
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.onLine) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) {
+            await reg.update();
+            if (reg.waiting && navigator.serviceWorker.controller) {
+              waitingWorkerRef.current = reg.waiting;
+              setHasSwUpdate(true);
+              swUpdateDetected = true;
+            }
+          }
+        } catch {
+          // continue checking server announcement
+        }
+      }
+
       let latest = workspace?.latestUpdate ?? null;
       if (isAuthenticated && navigator.onLine) {
-        const wsRes = await authFetch('/api/workspace');
+        const wsRes = await authFetch(`/api/workspace?_t=${Date.now()}`, { cache: 'no-store' });
         if (wsRes.ok) {
           const nextWs = (await wsRes.json()) as WorkspacePayload;
           applyWorkspace(nextWs);
@@ -469,7 +557,7 @@ export default function App() {
         setSeenUpdateVersionState(latest.version);
         setDismissedUpdateVersion(null);
         setChangelogOpen(true);
-      } else if (hasSwUpdate) {
+      } else if (swUpdateDetected) {
         await handleApplySwUpdate();
       } else {
         notify(tr('التطبيق محدث بالفعل إلى آخر إصدار.', 'The app is already up to date.'), 'ok');

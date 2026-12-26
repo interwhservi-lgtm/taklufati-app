@@ -36,8 +36,6 @@ import {
 
 dotenv.config();
 
-const IS_VERCEL = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-
 interface AuthRequest extends Request {
   session?: {
     userId: string;
@@ -61,6 +59,15 @@ app.use((req, res, next) => {
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
+  next();
+});
+
+// Prevent Android WebView / APK / CDN proxies from serving stale API responses or updates
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
   next();
 });
 
@@ -518,12 +525,6 @@ app.get('/api/events', requireAuth, (req: AuthRequest, res) => {
   };
 
   sendEvent('connected', { version: getState().version });
-
-  // Serverless platforms (Vercel) terminate long-lived HTTP streams; close cleanly to avoid 504 timeouts
-  if (IS_VERCEL) {
-    res.end();
-    return;
-  }
 
   const userId = req.session!.userId;
   const isAdmin = req.session!.role === 'admin';

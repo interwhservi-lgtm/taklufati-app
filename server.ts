@@ -45,11 +45,28 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    const NO_CACHE_FILES = new Set(['index.html', 'sw.js', 'registerSW.js', 'manifest.webmanifest']);
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (NO_CACHE_FILES.has(path.basename(filePath))) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
       const indexFile = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexFile)) res.sendFile(indexFile);
-      else res.status(404).send('Build output not found.');
+      if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
     });
   }
 
@@ -58,8 +75,6 @@ async function startServer() {
   });
 }
 
-if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
-  void startServer();
-}
+void startServer();
 
 export default app;

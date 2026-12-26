@@ -40,10 +40,7 @@ interface PersistedSessionEntry {
   createdAt: string;
 }
 
-const IS_VERCEL = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-const DATA_DIR = IS_VERCEL
-  ? path.join('/tmp', 'taklufati-data')
-  : path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_FILE = path.join(DATA_DIR, 'reports-store-v2.json');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions-store.json');
 const MAX_SESSIONS_PER_USER = 25;
@@ -246,8 +243,8 @@ export function getSession(rawToken: string): ActiveSession | null {
 
 /**
  * Serverless-safe session resolver:
- * Ensures Supabase state is hydrated on cold starts and re-syncs once
- * if a valid session token was created on another Vercel instance.
+ * Ensures Supabase state is hydrated on startup and re-syncs once
+ * if a valid session token was created on another server instance.
  */
 export async function resolveSession(rawToken: string): Promise<ActiveSession | null> {
   if (!rawToken) return null;

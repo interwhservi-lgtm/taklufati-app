@@ -76,8 +76,8 @@ export function AuthScreen({
       if (!contentType.includes('application/json')) {
         setError(
           tr(
-            'واجهة الخادم (/api) غير متاحة على هذه الاستضافة. تأكد من رفع آخر نسخة وتشغيل متغيرات البيئة في Vercel.',
-            'The API endpoint (/api) is not reachable on this host. Ensure the latest files are deployed and Vercel environment variables are configured.',
+            'واجهة الخادم (/api) غير متاحة حالياً. تأكد من تشغيل الخادم بشكل صحيح وإعداد متغيرات البيئة.',
+            'The API endpoint (/api) is not reachable right now. Ensure the server is running and environment variables are configured.',
           ),
         );
         return;
