@@ -26,7 +26,6 @@ import { MealEntryView } from './components/MealEntryView.tsx';
 import { ReportsView } from './components/ReportsView.tsx';
 import { AdminView } from './components/AdminView.tsx';
 import { ContactView } from './components/ContactView.tsx';
-import { ContactFooterIcons } from './components/ContactFooterIcons.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { LiveDateTime } from './components/LiveDateTime.tsx';
@@ -1126,10 +1125,6 @@ export default function App() {
           />
         )}
       </main>
-
-      {activeTab !== 'contact' && (
-        <ContactFooterIcons socialLinks={workspace.settings.socialLinks} variant="app" />
-      )}
 
       {toast && (
         <div
