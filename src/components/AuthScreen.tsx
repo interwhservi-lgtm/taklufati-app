@@ -27,7 +27,9 @@ export function AuthScreen({
   const [mode, setMode] = useState<'setup' | 'login'>(needsSetup ? 'setup' : 'login');
   const [fullName, setFullName] = useState('');
   const [customTitle, setCustomTitle] = useState(
-    !appTitle || appTitle === 'تكلفتي — حساب تكلفة الوجبات والتقارير' ? 'تكلفتي' : appTitle,
+    !appTitle || appTitle.startsWith('تكلفتي —') || appTitle.includes('حساب تكلفة الوجبات')
+      ? 'تكلفتي'
+      : appTitle,
   );
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

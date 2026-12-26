@@ -311,7 +311,7 @@ const DEFAULT_SOCIAL_LINKS = {
   contactNote: 'للاستفسارات والدعم الفني أو طلب تعديلات على التطبيق، تواصل معنا عبر حسابات Interwhservi الرسمية.',
 };
 
-const DEFAULT_APP_TITLE = 'تكلفتي — حساب تكلفة الوجبات والتقارير';
+const DEFAULT_APP_TITLE = 'تكلفتي';
 
 function buildInitialState(): StoredState {
   return {

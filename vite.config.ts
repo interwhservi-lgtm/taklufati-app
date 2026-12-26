@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'تكلفتي — حساب تكلفة الوجبات والتقارير',
+          name: 'تكلفتي',
           short_name: 'تكلفتي',
-          description: 'حساب تكلفة الوجبات المقدمة (فطور، غداء، عشاء) والتقارير اليومية والشهرية والسنوية.',
+          description: 'الوجبات المطهية والمحجوزة والمقدمة (فطور، غداء، عشاء) والتقارير اليومية والشهرية والسنوية.',
           lang: 'ar',
           dir: 'rtl',
           theme_color: '#0F766E',

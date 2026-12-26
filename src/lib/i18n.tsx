@@ -159,10 +159,13 @@ export function getDisplayAppTitle(rawTitle: string, lang: Language): string {
   const cleaned = rawTitle.trim();
   const isDefault =
     !cleaned ||
-    cleaned === 'تكلفتي — حساب تكلفة الوجبات والتقارير' ||
-    cleaned === 'تكلفتي';
+    cleaned === 'تكلفتي' ||
+    cleaned.startsWith('تكلفتي —') ||
+    cleaned.startsWith('تكلفتي -') ||
+    cleaned.startsWith('تكلفتي-') ||
+    cleaned.includes('حساب تكلفة الوجبات');
   if (lang === 'en') {
-    if (isDefault || cleaned.startsWith('تكلفتي')) {
+    if (isDefault || cleaned.startsWith('تكلفتي') || cleaned.startsWith('Taklufati —')) {
       return 'Taklufati';
     }
     return cleaned;
