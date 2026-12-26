@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun } from 'lucide-react';
-import type { UserPublic, WorkspacePayload } from '../types.ts';
+import type { SocialLinks, UserPublic, WorkspacePayload } from '../types.ts';
 import { BrandLogo } from './BrandLogo.tsx';
+import { ContactFooterIcons } from './ContactFooterIcons.tsx';
 import { LiveDateTime } from './LiveDateTime.tsx';
 import { LanguageToggle, getBrandName, useLanguage } from '../lib/i18n.tsx';
 
 interface AuthScreenProps {
   needsSetup: boolean;
   appTitle: string;
+  socialLinks?: SocialLinks | null;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onAuthenticated: (token: string, user: UserPublic, workspace: WorkspacePayload) => void;
@@ -18,6 +20,7 @@ const HERO_IMAGE = '/src/assets/images/modern_restaurant_hero_1797892395138.jpg'
 export function AuthScreen({
   needsSetup,
   appTitle,
+  socialLinks,
   darkMode,
   onToggleDarkMode,
   onAuthenticated,
@@ -313,6 +316,12 @@ export function AuthScreen({
           </form>
 
         </div>
+
+        {mode === 'login' && socialLinks && (
+          <div className="animate-auth-rise" style={{ animationDelay: '2.5s' }}>
+            <ContactFooterIcons socialLinks={socialLinks} variant="auth" />
+          </div>
+        )}
       </div>
 
       <div

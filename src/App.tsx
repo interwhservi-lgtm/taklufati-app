@@ -17,6 +17,7 @@ import {
   computeMealEntry,
   computeReportTotals,
   type DailyReport,
+  type SocialLinks,
   type UserPublic,
   type WorkspacePayload,
 } from './types.ts';
@@ -25,6 +26,7 @@ import { MealEntryView } from './components/MealEntryView.tsx';
 import { ReportsView } from './components/ReportsView.tsx';
 import { AdminView } from './components/AdminView.tsx';
 import { ContactView } from './components/ContactView.tsx';
+import { ContactFooterIcons } from './components/ContactFooterIcons.tsx';
 import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { LiveDateTime } from './components/LiveDateTime.tsx';
@@ -84,7 +86,8 @@ export default function App() {
     loading: boolean;
     needsSetup: boolean;
     appTitle: string;
-  }>({ loading: true, needsSetup: false, appTitle: '' });
+    socialLinks: SocialLinks | null;
+  }>({ loading: true, needsSetup: false, appTitle: '', socialLinks: null });
 
   // Optional in-memory Bearer token (never persisted in localStorage); persistent stay-signed-in uses HttpOnly cookie
   const [token, setToken] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export default function App() {
     async function bootstrapSession() {
       let needsSetup = false;
       let appTitle = 'تكلفتي';
+      let socialLinks: SocialLinks | null = null;
 
       try {
         const statusRes = await fetch(`/api/auth/status?_t=${Date.now()}`, {
@@ -161,9 +165,14 @@ export default function App() {
         });
         const statusType = statusRes.headers.get('content-type') ?? '';
         if (statusRes.ok && statusType.includes('application/json')) {
-          const data = (await statusRes.json()) as { needsSetup?: boolean; appTitle?: string };
+          const data = (await statusRes.json()) as {
+            needsSetup?: boolean;
+            appTitle?: string;
+            socialLinks?: SocialLinks | null;
+          };
           needsSetup = Boolean(data.needsSetup);
           if (data.appTitle) appTitle = data.appTitle;
+          if (data.socialLinks) socialLinks = data.socialLinks;
         }
       } catch {
         // continue to attempt session restore
@@ -190,6 +199,7 @@ export default function App() {
               loading: false,
               needsSetup: false,
               appTitle: data.workspace.settings.appTitle || appTitle,
+              socialLinks: data.workspace.settings.socialLinks ?? socialLinks,
             });
             return;
           }
@@ -203,6 +213,7 @@ export default function App() {
         loading: false,
         needsSetup,
         appTitle,
+        socialLinks,
       });
     }
 
@@ -433,6 +444,51 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleResume);
     };
   }, [isAuthenticated, token, applyWorkspace, notify, tr]);
+
+  // Keep login-page contact links automatically synced whenever the admin adds or updates a channel
+  useEffect(() => {
+    if (isAuthenticated || authStatus.loading) return;
+    let active = true;
+
+    const refreshPublicStatus = () => {
+      if (!active || !navigator.onLine || document.visibilityState === 'hidden') return;
+      void fetch(`/api/auth/status?_t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+      })
+        .then(async (res) => {
+          if (!active || !res.ok || !(res.headers.get('content-type') ?? '').includes('application/json')) return;
+          const data = (await res.json()) as {
+            needsSetup?: boolean;
+            appTitle?: string;
+            socialLinks?: SocialLinks | null;
+          };
+          setAuthStatus((prev) => ({
+            loading: false,
+            needsSetup: Boolean(data.needsSetup),
+            appTitle: data.appTitle || prev.appTitle,
+            socialLinks: data.socialLinks ?? prev.socialLinks,
+          }));
+        })
+        .catch(() => {
+          // ignore transient network errors
+        });
+    };
+
+    const timer = window.setInterval(refreshPublicStatus, 30000);
+    window.addEventListener('focus', refreshPublicStatus);
+    window.addEventListener('online', refreshPublicStatus);
+    document.addEventListener('visibilitychange', refreshPublicStatus);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshPublicStatus);
+      window.removeEventListener('online', refreshPublicStatus);
+      document.removeEventListener('visibilitychange', refreshPublicStatus);
+    };
+  }, [isAuthenticated, authStatus.loading]);
 
   // Actively check for real Service Worker / build updates (essential for installed APKs/TWAs/WebViews)
   useEffect(() => {
@@ -740,13 +796,22 @@ export default function App() {
       // ignore
     }
     try {
-      const res = await fetch('/api/auth/status', { credentials: 'same-origin' });
+      const res = await fetch(`/api/auth/status?_t=${Date.now()}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+      });
       if (res.ok && (res.headers.get('content-type') ?? '').includes('application/json')) {
-        const data = (await res.json()) as { needsSetup?: boolean; appTitle?: string };
+        const data = (await res.json()) as {
+          needsSetup?: boolean;
+          appTitle?: string;
+          socialLinks?: SocialLinks | null;
+        };
         setAuthStatus({
           loading: false,
           needsSetup: Boolean(data.needsSetup),
           appTitle: data.appTitle ?? 'تكلفتي',
+          socialLinks: data.socialLinks ?? null,
         });
       }
     } catch {
@@ -775,6 +840,7 @@ export default function App() {
         <AuthScreen
           needsSetup={authStatus.needsSetup}
           appTitle={authStatus.appTitle}
+          socialLinks={authStatus.socialLinks}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
           onAuthenticated={handleAuthenticated}
@@ -1060,6 +1126,10 @@ export default function App() {
           />
         )}
       </main>
+
+      {activeTab !== 'contact' && (
+        <ContactFooterIcons socialLinks={workspace.settings.socialLinks} variant="app" />
+      )}
 
       {toast && (
         <div

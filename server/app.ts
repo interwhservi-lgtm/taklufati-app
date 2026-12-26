@@ -261,11 +261,21 @@ app.get('/api/auth/status', async (_req, res) => {
   await hydrateFromSupabaseIfConfigured(false);
   const state = getState();
   const hasOverride = getAdminPasscodeOverride().length > 0;
+  const s = state.settings.socialLinks;
   res.json({
     needsSetup: !hasAdminClaimed() && !hasOverride,
     appTitle: state.settings.appTitle,
     cloudProvider: isSupabaseConfigured() ? 'supabase' : 'local',
     latestUpdate: state.latestUpdate ?? null,
+    socialLinks: {
+      facebook: isSafeHttpUrl(s.facebook) ? s.facebook : '',
+      instagram: isSafeHttpUrl(s.instagram) ? s.instagram : '',
+      youtube: isSafeHttpUrl(s.youtube) ? s.youtube : '',
+      tiktok: isSafeHttpUrl(s.tiktok) ? s.tiktok : '',
+      telegram: isSafeHttpUrl(s.telegram) ? s.telegram : '',
+      whatsapp: normalizeWhatsAppUrl(s.whatsapp),
+      contactNote: s.contactNote,
+    },
   });
 });
 
