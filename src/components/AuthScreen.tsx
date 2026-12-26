@@ -115,7 +115,7 @@ export function AuthScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 grid lg:grid-cols-12 items-stretch relative overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full max-w-full bg-[#F7F8FA] dark:bg-slate-950 grid lg:grid-cols-12 items-stretch relative overflow-x-clip">
       {showSplash && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#F7F8FA] dark:bg-slate-950 pointer-events-none animate-splash-backdrop"
@@ -130,7 +130,7 @@ export function AuthScreen({
         </div>
       )}
 
-      <div className="lg:col-span-6 flex flex-col justify-between px-6 py-8 sm:px-12 lg:px-16">
+      <div className="lg:col-span-6 flex flex-col justify-between px-4 py-6 sm:px-10 sm:py-8 lg:px-16 min-w-0">
         <div className="space-y-2.5 animate-auth-rise" style={{ animationDelay: '1.75s' }}>
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">

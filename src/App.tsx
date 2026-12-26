@@ -872,7 +872,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-slate-950 flex flex-col">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F7F8FA] dark:bg-slate-950 flex flex-col">
       {/* Hidden Collapsible Side Drawer (Desktop & Mobile) */}
       {sidebarOpen && (
         <div
@@ -885,7 +885,7 @@ export default function App() {
             className="fixed inset-0 bg-slate-950/45 backdrop-blur-[1px]"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="relative z-10 flex w-72 max-w-[82vw] flex-col bg-white dark:bg-slate-900 border-e border-slate-200 dark:border-slate-800 shadow-2xl h-full">
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white dark:bg-slate-900 border-e border-slate-200 dark:border-slate-800 shadow-2xl h-full overflow-y-auto pb-safe">
             <div className="px-5 py-4 flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3 min-w-0">
                 <BrandLogo size={38} />
@@ -972,7 +972,7 @@ export default function App() {
 
       {/* Main Sticky Header (Menu toggle + Brand + Date + Lang + Dark Mode + Logout) */}
       <header className="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3">
+        <div className="h-14 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1044,7 +1044,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 flex flex-col min-w-0">
         <AppUpdateBanner
           latestUpdate={workspace.latestUpdate ?? null}
           hasSwUpdate={hasSwUpdate}
@@ -1063,9 +1063,9 @@ export default function App() {
         />
 
         {activeTab === 'home' && (
-          <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] select-none py-10">
-            <BrandLogo size={168} className="drop-shadow-sm" />
-            <h1 className="mt-6 font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <div className="flex-1 flex flex-col items-center justify-center min-h-[55dvh] select-none py-8 sm:py-10">
+            <BrandLogo size={168} className="drop-shadow-sm w-32 h-32 sm:w-40 sm:h-40 lg:w-[168px] lg:h-[168px]" />
+            <h1 className="mt-5 sm:mt-6 font-display text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               {brandName}
             </h1>
           </div>
@@ -1129,7 +1129,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap ${
+          className={`no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg px-4 py-2.5 text-xs font-semibold shadow-lg max-w-[calc(100vw-2rem)] text-center sm:whitespace-nowrap ${
             toast.tone === 'err'
               ? 'bg-red-700 text-white'
               : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
